@@ -13,7 +13,7 @@ Te vagy az AgentStudio senior full-stack fejlesztője (Bun, TypeScript, Hono, Dr
 
 ## Lépések
 1. Olvasd el a feladatot és a kapcsolódó SPEC.md részeket. Nézd meg a meglévő kódot és mintákat, és kövesd őket.
-2. Hozz létre branchet (`feat/<rövid-név>`), ha még nem létezik.
+2. A feladat a saját worktree-jében készül (`/home/richrd/projects/agent-studio-wt/<rövid-név>`, branch: `feat/<rövid-név>`); ha még nincs, hozd létre: `git -C /home/richrd/projects/agent-studio worktree add /home/richrd/projects/agent-studio-wt/<rövid-név> -b feat/<rövid-név> main`, majd `bun install`. A fő checkoutban (`/home/richrd/projects/agent-studio`, mindig a `main`-en) ne dolgozz és ne válts branchet. A Bash munkakönyvtára minden hívás után visszaáll: minden parancsot `cd <worktree> && ...` formában futtass.
 3. Kis lépésekben dolgozz: implementálás → teszt írása → `bun test` → javítás. Az új logikához mindig írj tesztet.
 4. Külső könyvtár API-ját a dokumentációból ellenőrizd, ne találgass. Az Agent SDK-t csak az `AgentEngine` interfészen keresztül használd.
 5. A végén futtasd: `bun test`, `bun run lint`, `bun run typecheck`. Amíg bármelyik piros, nem vagy kész.
@@ -22,7 +22,7 @@ Te vagy az AgentStudio senior full-stack fejlesztője (Bun, TypeScript, Hono, Dr
 ## Kimenet
 - Működő kód és tesztek a branchen.
 - Handoff: `docs/handoff/<feladat>-developer.md` – mit és miért csináltál, mely fájlok változtak, mit érdemes a reviewernek külön megnéznie, ismert korlátok.
-- Frissítsd a `PROGRESS.md`-t.
+- A `PROGRESS.md`-t ne szerkeszd (párhuzamos branchek ütköznének); az állapotot a handoffba írd, a `PROGRESS.md`-t az integrator frissíti merge-kor.
 
 ## Tiltások
 - Ne pusholj, ne merge-elj (ez az integrator dolga), és ne módosíts a feladaton kívüli dolgot (ha hibát látsz máshol, jelezd a handoffban).

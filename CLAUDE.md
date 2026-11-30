@@ -16,12 +16,12 @@ Ez a fájl minden agentre vonatkozik. A teljes specifikáció: `SPEC.md` (ez az 
 1. `bun test`, `bun run lint` és `bun run typecheck` hiba nélkül lefut.
 2. Az új logikához van teszt.
 3. A változás megfelel a feladat elfogadási feltételeinek és a `SPEC.md`-nek.
-4. A `PROGRESS.md` frissítve van.
+4. Az állapot a handoffban rögzítve van; a `PROGRESS.md`-t merge-kor az integrator frissíti.
 
 ## Munkaszabályok
 - Egy feladat = egy branch (`feat/<rövid-név>`) = egy kis, áttekinthető változás. Main-re soha ne commitolj közvetlenül.
-- A fő checkout (`/home/richrd/projects/agent-studio`) mindig a `main`-en áll; minden feladat a saját worktree-jében készül: `/home/richrd/projects/agent-studio-wt/<rövid-név>`. Párhuzamos feladatoknál a `PROGRESS.md`-t a developer nem szerkeszti, azt az integrator frissíti merge-kor.
-- Merge-et a `main`-be **kizárólag az `integrator` agent** végez, és csak akkor, ha a reviewer (és ha érintett, a security-reviewer) `APPROVE`-ot adott, a tesztek pedig zöldek. Remote: `origin` (GitHub). Pusht az integrator végez, és csak a `main`-t, sikeres merge és zöld tesztek után; a feature branchek helyben maradnak. Az ember (2026-11-30) az orchestratornak (fő session) is állandó push-jogot adott a `main`-re, ugyanezekkel a feltételekkel (`git fetch`, `merge-base --is-ancestor origin/main main`, force nélkül). Merge előtt az integrator utolsó review-t végez a végleges diffen (merge-kapu: nincs jóváhagyás utáni kód, nincs tesztgyengítés, titok vagy scope-on kívüli fájl); ez nem helyettesíti a független reviewert. A többi agent nem merge-el és nem pusholhat. Force push és history-átírás senkinek nem megengedett.
+- A fő checkout (`/home/richrd/projects/agent-studio`) mindig a `main`-en áll; minden feladat a saját worktree-jében készül: `/home/richrd/projects/agent-studio-wt/<rövid-név>`. A `PROGRESS.md`-t a developer nem szerkeszti, azt az integrator frissíti merge-kor.
+- Merge-et a `main`-be **kizárólag az `integrator` agent** végez, és csak akkor, ha a reviewer (és ha érintett, a security-reviewer) `APPROVE`-ot adott, a tesztek pedig zöldek. Remote: `origin` (GitHub). Pusht az integrator végez, és csak a `main`-t, sikeres merge és zöld tesztek után; a feature branchek helyben maradnak. Merge előtt az integrator utolsó review-t végez a végleges diffen (merge-kapu: nincs jóváhagyás utáni kód, nincs tesztgyengítés, titok vagy scope-on kívüli fájl); ez nem helyettesíti a független reviewert. A többi agent nem merge-el és nem pusholhat. Force push és history-átírás senkinek nem megengedett.
 - Védett fájlok (`.env*`, `**/migrations/**`, `.github/workflows/**`, `docker-compose*.yml`, `Caddyfile`) változásánál az integrator nem merge-el automatikusan: megáll és szól az embernek.
 - A spectől eltérni csak indokolt esetben szabad, és akkor ADR-t kell írni a `docs/decisions/NNNN-cim.md` alá (Kontextus / Döntés / Következmények).
 - Ha valami nem egyértelmű, ne találgass: írd a kérdést a handoff fájl "Nyitott kérdések" részébe, vagy kérdezd meg az embert.

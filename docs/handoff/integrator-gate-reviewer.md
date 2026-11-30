@@ -69,3 +69,58 @@ A szabálymódosítás iránya jó és megfelel az emberi döntésnek: a merge-k
 - Utána újra-review ugyanerre a branchre.
 
 VERDICT: CHANGES_REQUESTED
+
+## Újraellenőrzés (fa14434)
+
+Átnézett commit: fa14434aa6037a7388e7363fa39a6f4f4df9fd37 (`feat/integrator-final-review`)
+
+### Összefoglaló
+Az első kör mindhárom blokkoló pontja rendben van, és a nem blokkoló javaslatok nagy része is bekerült. A merge-kapu így végrehajtható és helyes. Új blokkoló pontot a 11. döntés (orchestrator push-joga) okoz. Ez nem tartozik ehhez a feladathoz, lazít egy meglévő korlátozáson, és a két dokumentumban eltérő a feltétele.
+
+### Mit csináltam
+- Átnéztem a `git diff 514b955 fa14434` kimenetét (a handoff nélkül) és a teljes új `integrator.md`-t.
+- Ellenőriztem a kereszthivatkozásokat:
+  - 1.7 → 2.7 (revert) és 2.9 (push), helyes.
+  - Tiltások → 2.9 és 2.4, helyes.
+  - Kimenet → 2.5, helyes.
+- Átnéztem a többi agentfájlt (`developer.md`, `tester.md`, `architect.md`), hogy ellentmondanak-e az új szabályoknak.
+- A 2.4 `range-diff` és nettó patch parancsai megegyeznek az első körben kipróbáltakkal (`=` jóváhagyott állapotnál, eltérés becsempészett kódnál; a csak `docs/`-ot érintő commitot a pathspec kiszűri).
+- `bun run lint`: zöld. A tesztek és a typecheck ebben a worktree-ben `node_modules` nélkül nem futnak, de a diff továbbra sem érint kódot.
+
+### Az első kör blokkoló pontjai
+1. **Hash-összevetés rebase után** (`integrator.md:33-38`): rendben. Pontos tartományok, egyértelmű elfogadási feltétel, nettó patch tartalékmegoldás a `!` sorokra. Kimondja azt is, hogy hiányzó hash esetén elég egy rövid újra-review.
+2. **Checkout-helyek** (`integrator.md:12-16`, 0. szakasz): rendben.
+   - Minden parancs `git -C`-vel vagy egy hívásos `cd X && ...` formában adja meg a helyét.
+   - A `HEAD` helyett branchnév szerepel.
+   - A `MAIN` mindig a `main`-en áll. Ha nem, a szabály `BLOCKED`-ot ír elő, és tiltja a branchváltást a `MAIN`-ben.
+   - Az 1.6 mindkét helyet ellenőrzi.
+   - Ugyanez bekerült a `CLAUDE.md`-be is (23. sor).
+3. **Nem tiszta worktree** (`integrator.md:56`, Tiltások): rendben. Ilyenkor nincs törlés, csak jelzés a riportban. A `git worktree remove --force`, a `git branch -D` és a `git reset --hard` (most már `main` megkötés nélkül) tiltott.
+
+### Blokkoló problémák
+1. **A 11. döntés: az orchestrator push-joga** (`CLAUDE.md:24`, `docs/plan/M0.md:389`, `integrator.md:57`).
+   - **(a) Scope.** Ez külön emberi döntés, nem a merge-kapu része. Egy agent jogosultságát bővíti, és lazítja a „Pusht **kizárólag** az integrator végez” szabályt. A `CLAUDE.md` nem védett fájl, ezért az integrator automatikusan merge-elné. Reviewerként nem tudom ellenőrizni, hogy az ember valóban így döntött: a döntést éppen a kedvezményezett agent (az orchestrator) közvetíti.
+   - **(b) Ellentmondás.** A `CLAUDE.md` „állandó push-jogot” ír, feltétel nélkül arra nézve, hogy mikor. A `M0.md` 11. pontja szerint a jog csak „arra az esetre [szól], ha az integrator nem pushol”. Ráadásul a 9. pont („Csak az integrator pushol”) változatlan maradt, és nem jelzi, hogy a 11. felülírja.
+   - **(c) Hibakezelés.** Az integrator 2.9 sikertelen push esetén most az orchestratornak szól, nem az embernek. Az orchestrator push-szabályából viszont hiányzik, ami az integratornál megvan: „ha nem sikerül, ne pullolj, ne rebase-elj, állj meg és szólj az embernek”. Egy non-fast-forward vagy hitelesítési hiba amúgy is emberi beavatkozást igényel, a továbbítás az orchestratorhoz ezen nem segít.
+   - **Javasolt irány:**
+     - (A, preferált) A 11. döntést vedd ki erről a branchről, és vidd külön kis branchen. Ekkor ez a branch a többi rész alapján jóváhagyható.
+     - (B) Ha itt marad: egyeztesd a `CLAUDE.md` és a `M0.md` szövegét (állandó jog vagy csak tartalék), jelöld, hogy a 9. pontot módosítja, és vedd fel az orchestrator hibakezelését („sikertelen push esetén nincs pull/rebase/merge az origin-ról, megáll és szól az embernek”). A 2.9 maradjon „szólj az embernek (és az orchestratornak)”. A merge előtt az ember közvetlenül hagyja jóvá ezt a pontot.
+
+### Nem blokkoló javaslatok
+1. **`.claude/agents/developer.md:16, 25` ellentmond az új `CLAUDE.md`-nek.**
+   - A 16. sor („Hozz létre branchet”) nem említi a saját worktree-t. Egy developer ezért a `MAIN`-ben adhat ki `git checkout -b` parancsot, amitől minden integráció `BLOCKED` lesz.
+   - A 25. sor („Frissítsd a `PROGRESS.md`-t”) ütközik azzal, hogy párhuzamos feladatoknál a developer nem szerkeszti a `PROGRESS.md`-t. Ide tartozik a „Kész” definíció 4. pontja is (`CLAUDE.md:19`).
+   - Azt is érdemes kimondani, mikor számít egy feladat „párhuzamosnak”.
+2. **`$MAIN` és `$WT` csak jelölések** (`integrator.md:13-14`). A shell-változók nem maradnak meg a Bash-hívások között. Érdemes kimondani, hogy a helyükre a konkrét útvonalat kell írni, és hogy a 2.4 `OLD_BASE=...` sorát és a rá épülő `range-diff`-et egyetlen hívásban kell futtatni.
+3. **A `docs/plan/` változása a scope-ellenőrzésben „mindig rendben”** (`integrator.md:32`). Így a branch maga bővítheti az „Érintett fájlok” listát. A scope-ot a `main` változatából (`git -C $MAIN show main:docs/plan/<M>.md`) érdemes mérni.
+4. **`integrator.md:55`, revert:** a 0. szakasz szabályával összhangban `HEAD` helyett írhatna `main`-t (`git -C $MAIN revert -m 1 main --no-edit`). Működésben ez nem változtat, mert a `MAIN` mindig a `main`-en áll.
+5. **Abszolút útvonalak:** a `/home/richrd/...` útvonalak a pusholt `CLAUDE.md`-ben és az `integrator.md`-ben gépfüggők. Hosszabb távon érdemes az útvonalat a `git worktree list` első sorából vagy a `../agent-studio-wt/` relatív alakból levezetni.
+
+### Nyitott kérdések / kockázatok
+- Az orchestrator push-jogáról szóló döntést (11.) az embernek közvetlenül meg kell erősítenie. Az ember döntse el azt is, hogy állandó jog legyen-e, vagy csak tartalék, ha az integrator push-a nem sikerül.
+
+### Következő lépésnek
+- Developer: a fenti blokkoló pont A vagy B szerint. A nem blokkoló pontok közül az 1-es (`developer.md`) rövid, és most érdemes javítani.
+- Utána újra-review. Ha a 11. döntés kikerül (A), a többi változás jóváhagyható.
+
+VERDICT: CHANGES_REQUESTED
