@@ -46,4 +46,28 @@ A handoff szerint "csak a `/` előtti rész redaktálódik", a valóságban a te
 ## Következő lépésnek
 Developer: 1. és 2. találat javítása, a KNOWN GAP tesztek átfordítása, majd újratesztelés.
 
-VERDICT: CHANGES_REQUESTED
+(1. kör verdikt: CHANGES_REQUESTED, lásd a `## 2. kör` szakaszt.)
+
+## 2. kör
+Ellenőrzött commit: `9d982c8`. Új tesztek a `redact-adversarial.test.ts` végén (`T1b round 2` blokkok, +35 teszt).
+
+### Ellenőrzőlista
+- ✅ 1. találat (commithash): `secretcommithash`, `tokencommithash`, `passwordcommithash`, `apikey_commit_hash`, `head_commit_hash`, `commitHashes` redaktált; csak a `commithash`/`mergecommithash` kulcs marad meg, és csak 7-64 hexa értékkel. `abc123`, `abc1234\n`, ` abc1234`, 65 hexa, szám, null: redaktált.
+- ✅ 2. találat (URL-jelszó): `postgres://u:p/ss@h/d`, `u:p?x@h/d`, `u:p#x@h/d`, `u:p@s/s@h/d` → `postgres://u:[REDACTED]@h/d`. Több URL (vessző, újsor, szóköz, `x://a:b@c://d:e@f`) külön redaktálódik; `http://localhost:3001/health`, `http://u:` és az e-mail cím érintetlen.
+- ✅ Új kulcsszabályok: `passphrase`, `pwd`/`PWD`, `bearer`, `jwt`, `hashes`, `dbPass_`, `pass-`, `mAuth`, `oAuth`, `ＰＡＳＳ`, `db\u200b_pass` érzékeny; `bypass`, `compass`, `oauth`, `OAUTH`, `author_`, `authz`, `authMode` nem. A `pass`/`auth` URL-paraméter redaktált, a `bypass` nem.
+- ✅ `MAX_REDACT_DEPTH = 64`: objektumok és tömbök a határon levágva, a levágott rész nem szivárog (sk-ant- és `apiKey` sem), sekély adat változatlan, 100k mélységnél nincs `RangeError`.
+- ✅ Futásidő: 9 rosszindulatú, 300k ismétlésű stringbemenet a kézi szkennerre (a leglassabb ~270 ms, 2 MB), 5 patologikus kulcs, 200k egyedi nem-ASCII kulcs (~270 ms): mind lineáris, nincs szuperlineáris eset.
+- ✅ Regresszió: az összes korábbi teszt zöld.
+- ✅ A developer két módosítása a teszteimben indokolt: (a) `abc123` → `abc1234`: a 6 karakteres érték az új, dokumentált szabály szerint nem git hash, a rövid érték redaktálása külön teszttel rögzített; (b) a mély JSON-sor teszt: a Bun a 100k mély sort parse-olja, így a levágott, redaktált sor jön a fail-closed helyett. Az új elvárás (nincs szivárgás, a kimenet rövid és érvényes JSON) a lényegi tulajdonságot továbbra is ellenőrzi, nem gyengítés.
+
+### Maradék, dokumentált korlátok (nem blokkoló, tesztben rögzítve)
+- Whitespace vagy nyers `://` az URL-jelszóban: `http://u:pa ss@h` és `http://u:p://x@h` változatlan.
+- Túlredaktálás: `https://u:p@h/x?mail=a@b` → `https://u:[REDACTED]@b`; `ssh://host:22/repo@main` → `ssh://host:[REDACTED]@main`; `postgres://u:p@h:5432/d?application_name=a@b` → `postgres://u:[REDACTED]@b` (a host eltűnik a logból, titok nem szivárog).
+- `SMTPPASS` (csupa nagybetű, elválasztó nélkül) nem érzékeny; cirill hasonmás (`аpi_кey`) nem normalizált; `Password2` nem érzékeny.
+
+Új hibát nem találtam.
+
+## Parancsok (2. kör)
+`bun test` 481 pass / 0 fail, `bun run lint` zöld, `bun run typecheck` zöld.
+
+VERDICT: APPROVE

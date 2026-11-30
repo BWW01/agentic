@@ -1,6 +1,13 @@
 import { describe, expect, test } from 'bun:test';
 import { createLogger, redactLogLine } from '../src/logger.ts';
-import { isSensitiveKey, REDACTED, redactString, redactUrl, redactValue } from '../src/redact.ts';
+import {
+  isSensitiveKey,
+  MAX_REDACT_DEPTH,
+  REDACTED,
+  redactString,
+  redactUrl,
+  redactValue,
+} from '../src/redact.ts';
 
 // Obviously fake placeholder values only; never real secrets.
 const FAKE = 'fake-pw-000';
@@ -454,5 +461,172 @@ describe('key rule after T1b round 2 (tester advisories)', () => {
   // Documented limitation: no homoglyph table; a Cyrillic look-alike is a different word.
   test('Cyrillic look-alike key is NOT normalized (documented limitation)', () => {
     expect(isSensitiveKey('аpi_кey')).toBe(false);
+  });
+});
+
+describe('T1b round 2: new rules do not open gaps', () => {
+  test.each([
+    ['postgres://u:p/ss@h/d', `postgres://u:${REDACTED}@h/d`],
+    ['postgres://u:p@s/s@h/d', `postgres://u:${REDACTED}@h/d`],
+    ['x://a:b@c://d:e@f', `x://a:${REDACTED}@c://d:${REDACTED}@f`],
+    [
+      'postgres://u:p@h/d\npostgres://v:q@h',
+      `postgres://u:${REDACTED}@h/d\npostgres://v:${REDACTED}@h`,
+    ],
+    ['a://u:p@h,b://v:q@h2', `a://u:${REDACTED}@h,b://v:${REDACTED}@h2`],
+    ['http://a:1/x,http://u:p@h/d', `http://a:1/x,http://u:${REDACTED}@h/d`],
+    ['http://h:80/x http://u:p@h', `http://h:80/x http://u:${REDACTED}@h`],
+    ['ws://u:p\u200b@h', `ws://u:${REDACTED}@h`],
+  ])('userinfo scanner %j', (input, expected) => {
+    expect(redactString(input)).toBe(expected);
+  });
+
+  test.each([
+    'http://localhost:3001/health',
+    'http://u:',
+    'https://x.com:443/path https://y.com/z@w',
+    'see http://host:8080/a and mail me a@b.c',
+  ])('scanner leaves %j alone', (input) => {
+    expect(redactString(input)).toBe(input);
+  });
+
+  // Documented over-redaction (fail closed): an `@` in the path/query eats the host.
+  test('over-redaction: @ in query swallows host (documented)', () => {
+    expect(redactString('https://u:p@h/x?mail=a@b')).toBe(`https://u:${REDACTED}@b`);
+    expect(redactString('ssh://host:22/repo@main')).toBe(`ssh://host:${REDACTED}@main`);
+  });
+
+  // Documented residual gaps: whitespace or a raw `://` inside the password.
+  test('residual gap: whitespace / raw :// in password (documented)', () => {
+    expect(redactString('http://u:pa ss@h')).toBe('http://u:pa ss@h');
+    expect(redactString('http://u:p://x@h')).toBe('http://u:p://x@h');
+  });
+
+  test.each([
+    ['abc1234', true],
+    ['ABCDEF1', true],
+    ['0'.repeat(64), true],
+    ['abc123', false],
+    ['0'.repeat(65), false],
+    ['abc1234\n', false],
+    [' abc1234', false],
+    ['gggggggg', false],
+    [null, false],
+    [1234567, false],
+  ])('commitHash value %j kept=%p', (value, kept) => {
+    expect(redactValue({ commitHash: value })).toEqual({ commitHash: kept ? value : REDACTED });
+  });
+
+  test('merge_commit_hash kept, head_commit_hash redacted', () => {
+    expect(redactValue({ merge_commit_hash: 'abc1234', head_commit_hash: 'abc1234' })).toEqual({
+      merge_commit_hash: 'abc1234',
+      head_commit_hash: REDACTED,
+    });
+  });
+
+  test.each([
+    'hashes',
+    'commitHashes',
+    'passwordHashes',
+    'Bearer',
+    'PWD',
+    'ＰＡＳＳ',
+    'db\u200b_pass',
+    'dbPass_',
+    'pass-',
+    'mAuth',
+    'oAuth',
+  ])('sensitive %j', (key) => {
+    expect(isSensitiveKey(key)).toBe(true);
+  });
+
+  test.each(['authz', 'author_', 'OAUTH', 'session_id', 'Password2'])(
+    'not sensitive (characterization) %j',
+    (key) => {
+      expect(isSensitiveKey(key)).toBe(false);
+    },
+  );
+
+  test('known residual: SMTPPASS (all caps, no separator) is not sensitive', () => {
+    expect(isSensitiveKey('SMTPPASS')).toBe(false);
+  });
+
+  test('pass / auth query parameters in URLs are redacted', () => {
+    expect(redactUrl('?pass=z&auth=y&bypass=ok')).toBe(
+      `?pass=${REDACTED}&auth=${REDACTED}&bypass=ok`,
+    );
+  });
+});
+
+describe('T1b round 2: depth limit', () => {
+  function nest(n: number, leaf: unknown): unknown {
+    let o = leaf;
+    for (let i = 0; i < n; i += 1) o = { a: o };
+    return o;
+  }
+  function nestArr(n: number, leaf: unknown): unknown {
+    let o = leaf;
+    for (let i = 0; i < n; i += 1) o = [o];
+    return o;
+  }
+
+  test('an object leaf below MAX_REDACT_DEPTH is cut, never passed through', () => {
+    for (const n of [MAX_REDACT_DEPTH - 1, MAX_REDACT_DEPTH, MAX_REDACT_DEPTH + 1, 500]) {
+      const out = JSON.stringify(redactValue(nest(n, { note: FAKE, apiKey: FAKE })));
+      if (n >= MAX_REDACT_DEPTH) expect(out).not.toContain(FAKE);
+      expect(out).not.toContain('"apiKey":"fake');
+    }
+  });
+
+  test('arrays are cut at the limit too, including sk-ant- strings inside', () => {
+    const out = JSON.stringify(redactValue(nestArr(70, 'sk-ant-fake-1')));
+    expect(out).not.toContain('fake-1');
+    expect(
+      JSON.stringify(redactValue(nestArr(MAX_REDACT_DEPTH + 5, ['sk-ant-fake-2']))),
+    ).not.toContain('fake-2');
+  });
+
+  test('shallow data is unaffected', () => {
+    expect(redactValue(nest(10, 'plain'))).toEqual(nest(10, 'plain'));
+  });
+});
+
+describe('T1b round 2: linear running time', () => {
+  const N = 300_000;
+  const cases: Array<[string, string]> = [
+    ['schemes without colon', '://a'.repeat(N)],
+    ['userinfo colon without @', '://a:b'.repeat(N)],
+    ['many userinfo candidates', '://a:b@'.repeat(N)],
+    ['far next scheme', `://a:${'x'.repeat(N)}${'://a:'.repeat(N)}`],
+    ['colon run', `://${'a:'.repeat(N)}`],
+    ['candidates split by spaces', '://a: '.repeat(N)],
+    ['@ run', `://a:${'@'.repeat(N)}`],
+    ['bare schemes', '://'.repeat(N)],
+    ['comma joined list', 'x://a:b,'.repeat(N / 8)],
+  ];
+  test.each(cases)('redactString %s', (_label, input) => {
+    const t = performance.now();
+    redactString(input);
+    expect(performance.now() - t).toBeLessThan(1500);
+  });
+
+  test.each([
+    ['PASS'.repeat(N)],
+    [`${'pass_'.repeat(N)}pass`],
+    [`${'a'.repeat(N)}pass`],
+    [`pass${'\u200b'.repeat(N)}`],
+    [`${'é'.repeat(N)}Auth`],
+  ])('isSensitiveKey on a pathological key', (key) => {
+    const t = performance.now();
+    isSensitiveKey(key);
+    expect(performance.now() - t).toBeLessThan(1500);
+  });
+
+  test('200k unique non-ASCII keys stay fast', () => {
+    const o: Record<string, string> = {};
+    for (let i = 0; i < 200_000; i += 1) o[`é_k${i}`] = 'x';
+    const t = performance.now();
+    redactValue(o);
+    expect(performance.now() - t).toBeLessThan(3000);
   });
 });
