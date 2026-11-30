@@ -8,13 +8,13 @@ M0 – Váz (tervezve: `docs/plan/M0.md`, T1–T9 + T1b, T1c; megvalósítás fo
 - M0 terv + ADR 0005 (health a runner heartbeatből), 0006 (tesztek élő DB nélkül), 0007 (session auth, same-origin), 0008 (postgres.js driver, teljes első séma)
 - M0-T1 Monorepo váz (`feat/monorepo-scaffold`): merge-elve, merge commit: 57ed9e8
 - M0-T1b Logger redakció megerősítése (`feat/logger-redaction-hardening`): merge-elve, merge commit: 79f3a46
-- M0-T2 Drizzle séma, kliens, enum konstansok (`feat/db-schema`): merge-elve, merge commit: lásd a következő bejegyzést (a hash a T1c branchen kerül rögzítésre). Nyitott kérdések: FK `ON DELETE`, nullability, `workflows` 1:1, slug-regex (`docs/handoff/M0-T2-developer.md`)
+- M0-T2 Drizzle séma, kliens, enum konstansok (`feat/db-schema`): merge-elve, merge commit: 5925e6d. Nyitott kérdések: FK `ON DELETE`, nullability, `workflows` 1:1, slug-regex (`docs/handoff/M0-T2-developer.md`)
 
 ## Folyamatban
-- (nincs)
+- M0-T1c Redakciós utómunka (`feat/redaction-followups`): fejlesztés kész (`docs/handoff/M0-T1c-developer.md`), reviewre és security-reviewra vár
 
 ## Következő feladat
-- Sorrend: T1c → T4 → T5 → T6 → T7 → T8 → T9 (ember jóváhagy)
+- Sorrend: T1c (review) → T4 → T5 → T6 → T7 → T8 → T9 (ember jóváhagy)
 - A T3 (`feat/db-bootstrap`, védett fájlok) a T2 után bármikor jöhet, emberi jóváhagyással.
 
 ## Blokkolók / nyitott kérdések
