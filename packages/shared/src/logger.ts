@@ -1,64 +1,6 @@
 import pino from 'pino';
 import type { DestinationStream, Level, Logger } from 'pino';
-
-export const REDACTED = '[REDACTED]';
-
-/** Field names that are always redacted (compared case-insensitively). */
-const REDACTED_KEYS: ReadonlySet<string> = new Set([
-  'password',
-  'authorization',
-  'cookie',
-  'set-cookie',
-]);
-
-/** Field name suffixes that are always redacted (compared case-insensitively). */
-const REDACTED_SUFFIXES: readonly string[] = ['_key', '_secret', '_hash'];
-
-/**
- * Whether a log field with this name must be redacted (SPEC 8.4 + M0 plan):
- * `password`, `authorization`, `cookie`, `set-cookie`, `*_KEY`, `*_SECRET`, `*_HASH`.
- */
-export function isSensitiveKey(key: string): boolean {
-  const lower = key.toLowerCase();
-  return REDACTED_KEYS.has(lower) || REDACTED_SUFFIXES.some((suffix) => lower.endsWith(suffix));
-}
-
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  if (value === null || typeof value !== 'object') return false;
-  const proto: unknown = Object.getPrototypeOf(value);
-  return proto === Object.prototype || proto === null;
-}
-
-/**
- * Returns a deep copy of `value` in which every sensitive field is replaced by `[REDACTED]`.
- * Only plain objects and arrays are traversed; other values (Error, Date, class instances)
- * are passed through unchanged so pino's serializers can handle them. Circular references
- * are replaced by `[Circular]`. The input is never mutated.
- */
-export function redactSecrets(value: unknown): unknown {
-  return redact(value, new WeakSet());
-}
-
-function redact(value: unknown, seen: WeakSet<object>): unknown {
-  if (Array.isArray(value)) {
-    if (seen.has(value)) return '[Circular]';
-    seen.add(value);
-    const out = value.map((item) => redact(item, seen));
-    seen.delete(value);
-    return out;
-  }
-  if (isPlainObject(value)) {
-    if (seen.has(value)) return '[Circular]';
-    seen.add(value);
-    const out: Record<string, unknown> = {};
-    for (const [key, item] of Object.entries(value)) {
-      out[key] = isSensitiveKey(key) ? REDACTED : redact(item, seen);
-    }
-    seen.delete(value);
-    return out;
-  }
-  return value;
-}
+import { redactString, redactValue } from './redact.ts';
 
 export interface LoggerOptions {
   /** Minimum level; defaults to `LOG_LEVEL` env or `info`. */
@@ -82,30 +24,39 @@ function defaultLevel(): Level | 'silent' {
   return fromEnv !== undefined && LEVELS.has(fromEnv) ? (fromEnv as Level | 'silent') : 'info';
 }
 
-const REDACTION_FAILED_LINE = `${JSON.stringify({
-  level: 'error',
-  msg: 'log line dropped: redaction failed',
-})}\n`;
+const REDACTION_FAILED_MSG = 'log line dropped: redaction failed';
 
 /**
- * Redacts one serialized pino JSON line. Fails closed: a line that cannot be parsed
- * is replaced by a fixed error line instead of being written unredacted.
+ * The fixed line written instead of a line that could not be redacted. It carries the logger
+ * `name` and the current `time` so the source can be found, but nothing from the dropped line.
  */
-export function redactLogLine(line: string): string {
+function redactionFailedLine(name: string | undefined): string {
+  const record: Record<string, string> = { level: 'error', time: new Date().toISOString() };
+  if (name !== undefined) record.name = redactString(name);
+  record.msg = REDACTION_FAILED_MSG;
+  return `${JSON.stringify(record)}\n`;
+}
+
+/**
+ * Redacts one serialized pino JSON line with {@link redactValue} (key- and content-based).
+ * Fails closed: a line that cannot be parsed or redacted (e.g. truncated JSON, nesting too
+ * deep) is replaced by a fixed error line that contains only `level`, `time`, `name` and `msg`.
+ */
+export function redactLogLine(line: string, name?: string): string {
   const hasNewline = line.endsWith('\n');
   try {
     const parsed: unknown = JSON.parse(hasNewline ? line.slice(0, -1) : line);
-    return JSON.stringify(redactSecrets(parsed)) + (hasNewline ? '\n' : '');
+    return JSON.stringify(redactValue(parsed)) + (hasNewline ? '\n' : '');
   } catch {
-    return REDACTION_FAILED_LINE;
+    return redactionFailedLine(name);
   }
 }
 
 /**
  * Creates a structured JSON logger (pino) for a service or module.
- * Every field of every line (log objects, child bindings, serialized errors) is redacted
- * with {@link redactSecrets}. Message strings are not inspected, so never interpolate
- * secrets into them.
+ * Every line (log objects, child bindings, serialized errors, messages) is redacted with
+ * {@link redactValue}. Message strings only get content-based redaction (URL passwords,
+ * `sk-ant-` keys), so never interpolate other secrets into them.
  */
 export function createLogger(name: string, options: LoggerOptions = {}): Logger {
   const pinoOptions: pino.LoggerOptions = {
@@ -118,7 +69,7 @@ export function createLogger(name: string, options: LoggerOptions = {}): Logger 
     hooks: {
       // Single redaction point on the final serialized line, so log objects, child
       // bindings and serialized errors are all covered.
-      streamWrite: redactLogLine,
+      streamWrite: (line) => redactLogLine(line, name),
     },
   };
   return options.destination ? pino(pinoOptions, options.destination) : pino(pinoOptions);

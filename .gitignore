@@ -6,6 +6,11 @@ node_modules
 .env.*
 !.env.example
 
+# key material and credential files
+*.pem
+*.key
+credentials*.json
+
 # build output
 dist
 .nuxt

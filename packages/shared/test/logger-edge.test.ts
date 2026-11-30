@@ -1,11 +1,6 @@
 import { describe, expect, test } from 'bun:test';
-import {
-  createLogger,
-  isSensitiveKey,
-  REDACTED,
-  redactLogLine,
-  redactSecrets,
-} from '../src/logger.ts';
+import { createLogger, redactLogLine } from '../src/logger.ts';
+import { isSensitiveKey, REDACTED, redactValue } from '../src/redact.ts';
 
 // Synthetic placeholder values only; never real secrets.
 const SECRET = 'fake-secret-for-tests-000';
@@ -27,7 +22,16 @@ describe('isSensitiveKey edge cases', () => {
     },
   );
 
-  test.each(['', 'passwords', 'x-cookie', 'cookies', 'key_', 'hash_value', 'secret', 'setcookie'])(
+  // Since T1b the key is normalized (no `-`, `_`, `.`, whitespace) and matched by suffix,
+  // so `passwords`, `x-cookie`, `cookies`, `key_`, `secret`, `setcookie` are now sensitive.
+  test.each(['passwords', 'x-cookie', 'cookies', 'key_', 'secret', 'setcookie'])(
+    '%s is sensitive since T1b',
+    (key) => {
+      expect(isSensitiveKey(key)).toBe(true);
+    },
+  );
+
+  test.each(['', 'hash_value', 'key_id', 'secret.name', 'cookie_name'])(
     '"%s" is not sensitive',
     (key) => {
       expect(isSensitiveKey(key)).toBe(false);
@@ -40,14 +44,14 @@ describe('isSensitiveKey edge cases', () => {
   });
 });
 
-describe('redactSecrets edge cases', () => {
+describe('redactValue edge cases', () => {
   test('deeply nested arrays of arrays of objects', () => {
-    const out = redactSecrets({ a: [[{ b: [{ MASTER_KEY: SECRET, ok: 1 }] }]] });
+    const out = redactValue({ a: [[{ b: [{ MASTER_KEY: SECRET, ok: 1 }] }]] });
     expect(out).toEqual({ a: [[{ b: [{ MASTER_KEY: REDACTED, ok: 1 }] }]] });
   });
 
   test('redacts non-string sensitive values (objects, numbers, null, arrays)', () => {
-    const out = redactSecrets({
+    const out = redactValue({
       password: { nested: SECRET },
       API_KEY: 12345,
       x_secret: null,
@@ -65,26 +69,26 @@ describe('redactSecrets edge cases', () => {
 
   test('same object referenced twice (not circular) is redacted in both places', () => {
     const shared = { password: SECRET };
-    const out = redactSecrets({ a: shared, b: shared });
+    const out = redactValue({ a: shared, b: shared });
     expect(out).toEqual({ a: { password: REDACTED }, b: { password: REDACTED } });
   });
 
   test('circular reference through an array', () => {
     const arr: unknown[] = [];
     arr.push({ password: SECRET, arr });
-    expect(JSON.stringify(redactSecrets(arr))).not.toContain(SECRET);
+    expect(JSON.stringify(redactValue(arr))).not.toContain(SECRET);
   });
 
   test('empty containers and null-prototype objects', () => {
-    expect(redactSecrets({})).toEqual({});
-    expect(redactSecrets([])).toEqual([]);
+    expect(redactValue({})).toEqual({});
+    expect(redactValue([])).toEqual([]);
     const bare = Object.assign(Object.create(null) as object, { password: SECRET, k: 'v' });
-    expect(redactSecrets(bare)).toEqual({ password: REDACTED, k: 'v' });
+    expect(redactValue(bare)).toEqual({ password: REDACTED, k: 'v' });
   });
 
   test('long strings and accented / unicode values pass through unchanged', () => {
     const long = 'á'.repeat(100_000);
-    const out = redactSecrets({ text: long, név: 'Árvíztűrő tükörfúrógép 🙂' }) as Record<
+    const out = redactValue({ text: long, név: 'Árvíztűrő tükörfúrógép 🙂' }) as Record<
       string,
       string
     >;
@@ -120,6 +124,26 @@ describe('redactLogLine edge cases', () => {
     const out = redactLogLine(`{"__proto__":{"password":"${SECRET}"},"x":1}\n`);
     expect(out).not.toContain(SECRET);
     expect(({} as Record<string, unknown>).password).toBeUndefined();
+  });
+
+  test('a __proto__ key in the JSON line is kept, not silently dropped', () => {
+    expect(redactLogLine('{"__proto__":{"x":1},"a":1}\n')).toBe('{"__proto__":{"x":1},"a":1}\n');
+  });
+
+  test('the fail-closed line carries name and time but nothing from the input', () => {
+    const before = Date.now();
+    const out = redactLogLine(`{"password":"${SECRET}","name":"evil"`, 'api');
+    expect(out).not.toContain(SECRET);
+    expect(out).not.toContain('evil');
+    const record = JSON.parse(out) as Record<string, unknown>;
+    expect(Object.keys(record).sort()).toEqual(['level', 'msg', 'name', 'time']);
+    expect(record).toMatchObject({ level: 'error', name: 'api' });
+    expect(Date.parse(String(record.time))).toBeGreaterThanOrEqual(before - 1000);
+  });
+
+  test('the fail-closed line omits name when none is given', () => {
+    const record = JSON.parse(redactLogLine('{')) as Record<string, unknown>;
+    expect(Object.keys(record).sort()).toEqual(['level', 'msg', 'time']);
   });
 });
 
@@ -169,6 +193,21 @@ describe('createLogger redaction edge cases', () => {
     expect(mem.lines[0]).not.toContain(SECRET);
   });
 
+  test('err.message and err.stack get content-based redaction', () => {
+    const mem = memory();
+    const log = createLogger('svc', { level: 'info', destination: mem.stream });
+    const err = new Error('connect postgres://app:fake-pw-000@db/x failed, key sk-ant-fake-000');
+    log.error({ err, DATABASE_URL: 'postgres://h/db?password=fake-pw-000' }, 'db down');
+    const raw = mem.lines[0] ?? '';
+    expect(raw).not.toContain('fake-pw-000');
+    expect(raw).not.toContain('sk-ant-fake-000');
+    const record = mem.records()[0] as { err: { message: string; stack: string } };
+    expect(record.err.message).toBe(
+      `connect postgres://app:${REDACTED}@db/x failed, key ${REDACTED}`,
+    );
+    expect(record.err.stack).toContain(`postgres://app:${REDACTED}@db/x`);
+  });
+
   test('circular object in a log call does not throw or leak', () => {
     const mem = memory();
     const log = createLogger('svc', { level: 'info', destination: mem.stream });
@@ -207,12 +246,25 @@ describe('createLogger redaction edge cases', () => {
   });
 });
 
-describe('documented limitations (characterization)', () => {
-  test('camelCase keys and message text are NOT redacted (known, documented)', () => {
+describe('remaining limitations (characterization)', () => {
+  test('camelCase keys and secrets in message text are redacted since T1b', () => {
     const mem = memory();
     const log = createLogger('svc', { level: 'info', destination: mem.stream });
-    log.info({ apiKey: SECRET }, `token ${SECRET}`);
-    // Documents current behaviour; if redaction is extended, update this test.
-    expect(mem.records()[0]).toMatchObject({ apiKey: SECRET });
+    log.info({ apiKey: SECRET }, 'key sk-ant-fake-000 for postgres://u:fake-pw-000@h/db');
+    expect(mem.lines[0]).not.toContain('sk-ant-fake-000');
+    expect(mem.lines[0]).not.toContain('fake-pw-000');
+    expect(mem.records()[0]).toMatchObject({
+      apiKey: REDACTED,
+      msg: `key ${REDACTED} for postgres://u:${REDACTED}@h/db`,
+    });
+  });
+
+  test('free-form secrets in message text without a known pattern are NOT redacted (documented)', () => {
+    const mem = memory();
+    const log = createLogger('svc', { level: 'info', destination: mem.stream });
+    log.info(`token ${SECRET}`);
+    // Only URL userinfo and `sk-ant-` keys are recognized in strings; never interpolate
+    // other secrets into messages. If content rules are extended, update this test.
+    expect(mem.records()[0]).toMatchObject({ msg: `token ${SECRET}` });
   });
 });
