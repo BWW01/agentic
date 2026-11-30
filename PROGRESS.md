@@ -1,15 +1,18 @@
 # PROGRESS
 
 ## Aktuális mérföldkő
-M0 – Váz (tervezve: `docs/plan/M0.md`, 9 feladat T1–T9; megvalósítás még nem kezdődött el)
+M0 – Váz (tervezve: `docs/plan/M0.md`, 9 feladat T1–T9; megvalósítás folyamatban)
 
 ## Kész
 - Döntések: Tailwind (ADR 0001), runner a hoston + előfizetéses mód alapértelmezetten (ADR 0002), automatikus integráció az integrator agenttel (ADR 0004, felváltja a 0003-at)
 - M0 terv + ADR 0005 (health a runner heartbeatből), 0006 (tesztek élő DB nélkül), 0007 (session auth, same-origin), 0008 (postgres.js driver, teljes első séma)
 
+## Folyamatban
+- T1 `feat/monorepo-scaffold`: implementálva, review-ra vár (`docs/handoff/M0-T1-developer.md`). A `bun test`, a `lint` és a `typecheck` zöld.
+
 ## Következő feladat
-- T1 `feat/monorepo-scaffold` (az emberi válaszok után)
+- T1 review, majd T2 `feat/db-schema`
 
 ## Blokkolók / nyitott kérdések
-- Emberi döntésre vár (lásd `docs/plan/M0.md` vége): lockfile és az 1500 soros diff-limit; login rate limit; `COOKIE_SECURE` env; `projects.slug` mező.
+- Az emberi döntések megszülettek (2026-11-30, lásd `docs/plan/M0.md` vége).
 - A Docker nem érhető el a WSL-ben: a T3 DB-s ellenőrzéséhez és a T9-hez kell.
