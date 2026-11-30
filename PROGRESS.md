@@ -10,7 +10,7 @@ M0 – Váz (tervezve: `docs/plan/M0.md`, T1–T9 + T1b, T1c; megvalósítás fo
 - M0-T1b Logger redakció megerősítése (`feat/logger-redaction-hardening`): merge-elve, merge commit: 79f3a46
 
 ## Folyamatban
-- T2 `feat/db-schema` (developer)
+- T2 `feat/db-schema`: developer kész (`docs/handoff/M0-T2-developer.md`), reviewre vár. Nyitott kérdések: FK `ON DELETE` viselkedés, nullability-döntések, `workflows` 1:1, slug-regex (lásd a handoffot)
 
 ## Következő feladat
 - Sorrend: T2 → T1c → T4 → T5 → T6 → T7 → T8 → T9 (ember jóváhagy)
