@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test } from 'bun:test';
 import { createLogger, redactLogArgs, redactLogLine } from '../src/logger.ts';
+import type { Logger } from '../src/logger.ts';
 import { isSensitiveKey, REDACTED, redactValue } from '../src/redact.ts';
 
 /** Collects log lines in memory; pino writes synchronously to a plain `write` stream. */
@@ -229,14 +230,26 @@ describe('format arguments (%j / %o) are redacted before formatting', () => {
 
   // Regression (T1c security review, finding 2): pino prepends the child `msgPrefix` to the
   // message before formatting, so a placeholder in the prefix shifts the argument counting.
+  // pino's types parse the placeholders of a literal format string, so each call is spelled out.
+  const password = { password: SECRET };
   test.each([
-    ['[%j] ', 'call %s', `[{"password":"${REDACTED}"}] call %s`],
-    ['repo-100%o ', 'call %s', `repo-100{"password":"${REDACTED}"} call %s`],
-    ['[%s] ', 'call %j', '[[object Object]] call %j'],
-  ])('a msgPrefix %p with placeholders does not leak (%p)', (prefix, format, expected) => {
-    const { raw, msg } = logged((log) =>
-      log.child({}, { msgPrefix: prefix }).info(format, { password: SECRET }),
-    );
+    [
+      '[%j] ',
+      (log: Logger) => log.child({}, { msgPrefix: '[%j] ' }).info('call %s', password),
+      `[{"password":"${REDACTED}"}] call %s`,
+    ],
+    [
+      'repo-100%o ',
+      (log: Logger) => log.child({}, { msgPrefix: 'repo-100%o ' }).info('call %s', password),
+      `repo-100{"password":"${REDACTED}"} call %s`,
+    ],
+    [
+      '[%s] ',
+      (log: Logger) => log.child({}, { msgPrefix: '[%s] ' }).info('call %j', password),
+      '[[object Object]] call %j',
+    ],
+  ])('a msgPrefix %p with placeholders does not leak', (_prefix, call, expected) => {
+    const { raw, msg } = logged(call);
     expect(raw).not.toContain(SECRET);
     expect(msg).toBe(expected);
   });
