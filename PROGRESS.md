@@ -10,7 +10,8 @@ M0 – Váz (tervezve: `docs/plan/M0.md`, T1–T9 + T1b, T1c; megvalósítás fo
 - M0-T1b Logger redakció megerősítése (`feat/logger-redaction-hardening`): merge-elve, merge commit: 79f3a46
 - M0-T2 Drizzle séma, kliens, enum konstansok (`feat/db-schema`): merge-elve, merge commit: 5925e6d. Nyitott kérdések: FK `ON DELETE`, nullability, `workflows` 1:1, slug-regex (`docs/handoff/M0-T2-developer.md`)
 - M0-T1c Redakciós utómunka (`feat/redaction-followups`): merge-elve (`--no-ff`), merge commit: 7503f04. Tester, reviewer és security VERDICT: APPROVE.
-- M0-T4 API váz és `/health` (`feat/api-health`): merge-elve (`--no-ff`), merge commit: lásd a következő bejegyzést (a hash a push-policy branchen rögzítve). Tester, reviewer és security VERDICT: APPROVE. Benne a T1c 2. találat (`msgPrefix`) javítása.
+- M0-T4 API váz és `/health` (`feat/api-health`): merge-elve (`--no-ff`), merge commit: 954e22e. Tester, reviewer és security VERDICT: APPROVE. Benne a T1c 2. találat (`msgPrefix`) javítása.
+- Push-policy (`feat/push-policy`): az integrator a sikeres merge után pushol a `main`-t az `origin`-ra (szabályok: `CLAUDE.md`, `.claude/agents/integrator.md`, `docs/plan/M0.md` 9. döntés).
 
 ## Folyamatban
 - (nincs)
