@@ -1,0 +1,10 @@
+node_modules
+bun.lock
+dist
+.nuxt
+.output
+coverage
+**/migrations/**
+
+# Documentation and agent definitions are human-curated prose; not formatted by Prettier.
+*.md
