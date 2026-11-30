@@ -58,3 +58,57 @@ describe('apiError', () => {
     });
   });
 });
+
+describe('error schema edge cases', () => {
+  test.each([
+    ['digit-leading code', 'NOT_FOUND'.replace('N', '1')],
+    ['code with space', 'NOT FOUND'],
+    ['code with dash', 'NOT-FOUND'],
+    ['accented code', 'ÉRVÉNYTELEN'],
+    ['empty code', ''],
+    ['trailing newline in code', 'NOT_FOUND\n'],
+  ])('rejects %s', (_l, code) => {
+    expect(errorResponseSchema.safeParse({ error: { code, message: 'x' } }).success).toBe(false);
+  });
+
+  test.each(['A', 'A1', 'NOT_FOUND', 'E_2_X'])('accepts code %s', (code) => {
+    expect(errorResponseSchema.safeParse({ error: { code, message: 'x' } }).success).toBe(true);
+  });
+
+  test('accepts accented and very long messages, and whitespace-only message', () => {
+    for (const message of ['Érvénytelen bemenet: árvíztűrő', 'ű'.repeat(100_000), ' ']) {
+      expect(errorResponseSchema.safeParse({ error: { code: 'X', message } }).success).toBe(true);
+    }
+  });
+
+  test('rejects array error wrapper, null error, undefined and non-string message', () => {
+    for (const input of [
+      { error: [] },
+      { error: null },
+      undefined,
+      { error: { code: 'X', message: 42 } },
+      { error: { code: 'X', message: null } },
+      { error: { code: null, message: 'x' } },
+    ]) {
+      expect(errorResponseSchema.safeParse(input).success).toBe(false);
+    }
+  });
+
+  test('details may be null, an empty array or a nested object', () => {
+    for (const details of [null, [], {}, { a: { b: [1] } }, 0, '']) {
+      const body = { error: { code: 'X', message: 'm', details } };
+      expect(errorResponseSchema.parse(body)).toEqual(body);
+    }
+  });
+
+  test('apiError: explicit null details are kept, JSON round trip has no details key otherwise', () => {
+    expect(apiError('X', 'm', null).error).toHaveProperty('details', null);
+    expect(JSON.stringify(apiError('X', 'm'))).toBe('{"error":{"code":"X","message":"m"}}');
+    expect(JSON.stringify(apiError('X', 'm', undefined))).not.toContain('details');
+  });
+
+  test('apiError does not validate: an invalid code is rejected by the schema, not the helper', () => {
+    expect(errorResponseSchema.safeParse(apiError('bad code', 'm')).success).toBe(false);
+    expect(errorResponseSchema.safeParse(apiError('X', '')).success).toBe(false);
+  });
+});
