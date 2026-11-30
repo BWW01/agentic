@@ -49,3 +49,15 @@ Ellenőrizve: `git show 4699a81 -- .claude/agents/integrator.md`. Az 1–3. java
 3. `integrator.md:43–45`: az új sor szerint a merge hash a következő branchen kerül a `PROGRESS.md`-be, két sorral lejjebb viszont „Frissítsd a `PROGRESS.md`-t (Kész szekció: feladat + merge commit hash)” áll. Javaslat: „feladat; a hash-t a következő feladat branche rögzíti”.
 
 VERDICT: CHANGES_REQUESTED
+
+## Újraellenőrzés (2b02e96)
+
+Ellenőrizve: `git show 2b02e96 -- .claude/agents/integrator.md` és a teljes `integrator.md` a branchen.
+- Az előző 1. blokkoló probléma megoldva (a) irány szerint: a 7. előfeltétel szövege („a remote `main` nem járt a helyi elé”) most pontosan azt állítja, amit a `git merge-base --is-ancestor origin/main main` ellenőriz. Kifejezetten engedi, hogy a helyi `main` előrébb járjon, és ezt a 2.7. lépés fast-forwardként viszi fel. Ez biztonságos: csak a `main` megy fel, force nélkül, és a 2.5. lépés újratesztje az összevont `main`-en fut.
+- A 2. nem blokkoló javaslat megoldva: a `git fetch origin` sikertelensége is `BLOCKED`.
+- A 3. nem blokkoló javaslat megoldva: a `PROGRESS.md` a feladatot hash nélkül kapja, a hash-t a következő branch vezeti át. Ez megegyezik a T1c óta követett gyakorlattal, és a Kimenet szekció már nem mond ellent önmagának.
+- A tiltások (`integrator.md`, Tiltások) és a CLAUDE.md push/force-push szabályai változatlanok. Más agent nem kapott push-jogot.
+
+Apró, nem blokkoló megjegyzés: a 7. előfeltétel zárójeles mondata csak a „korábbi sikertelen push” esetét nevezi meg. A 2.5-ös revert után fel nem pusholt merge és revert commit ugyanígy előrébb hozza a helyi `main`-t, és ugyanígy rendben van. Egy „pl.” vagy „(sikertelen push vagy 2.5-ös revert után)” pontosítaná, de a szabály enélkül is egyértelmű, mert a parancs és a szöveg most egyezik.
+
+VERDICT: APPROVE
