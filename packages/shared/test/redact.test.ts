@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import {
   isSensitiveKey,
+  MAX_REDACT_DEPTH,
   isUrlKey,
   normalizeKey,
   REDACTED,
@@ -52,6 +53,8 @@ describe('isSensitiveKey', () => {
     'secrets',
     // hash
     'hash',
+    'hashes',
+    'passwordHashes',
     'tokenHash',
     'token_hash',
     'ADMIN_PASSWORD_HASH',
@@ -158,6 +161,7 @@ describe('redactString (content based)', () => {
     [`postgresql://u:${PW}@h`, `postgresql://u:${REDACTED}@h`],
     [`redis://:${PW}@cache:6379`, `redis://:${REDACTED}@cache:6379`],
     [`https://u:${PW}@example.com/x?y=1`, `https://u:${REDACTED}@example.com/x?y=1`],
+    [`https://u:${PW}@h/x?mail=a@b.example`, `https://u:${REDACTED}@b.example`],
     // raw `@` and `:` inside the password: everything up to the last `@` is redacted
     [`postgres://u:p@ss:${PW}@h/db`, `postgres://u:${REDACTED}@h/db`],
     [
@@ -173,12 +177,36 @@ describe('redactString (content based)', () => {
     'https://example.com/path',
     'https://user@example.com/path',
     'http://localhost:3001/health',
-    'ssh://host:22/repo@main',
     'mailto:someone@example.com',
     'no url here: a@b',
     '',
   ])('leaves URLs without a password unchanged: %s', (input) => {
     expect(redactString(input)).toBe(input);
+  });
+
+  test('host:port followed by a later "@" in the same run is over-redacted (fail closed)', () => {
+    // Indistinguishable from a password with a raw `/`; accepted over-redaction.
+    expect(redactString('ssh://host:22/repo@main')).toBe(`ssh://host:${REDACTED}@main`);
+    expect(redactString('see http://h:80/x?mail=a@b.example now')).toBe(
+      `see http://h:${REDACTED}@b.example now`,
+    );
+    // ...but only within the whitespace-free run.
+    expect(redactString('http://h:80/x mail a@b')).toBe('http://h:80/x mail a@b');
+  });
+
+  test('raw "@", "/", "?" or "#" inside the password never leaks', () => {
+    for (const pw of ['p@ss', 'p/ss', 'p?ss', 'p#ss', 'p@s/s', 'p/s@s']) {
+      expect(redactString(`postgres://u:${pw}@h/db?x=1`)).toBe(`postgres://u:${REDACTED}@h/db?x=1`);
+    }
+  });
+
+  test('a password URL and a later URL are both redacted, comma-joined or not', () => {
+    expect(redactString(`a://u:${PW}@h/p,b://v:${PW}@h2/q`)).toBe(
+      `a://u:${REDACTED}@h/p,b://v:${REDACTED}@h2/q`,
+    );
+    expect(redactString(`a://u:${PW}@h/p b://v:${PW}@h2/q`)).toBe(
+      `a://u:${REDACTED}@h/p b://v:${REDACTED}@h2/q`,
+    );
   });
 
   test.each([
@@ -367,6 +395,36 @@ describe('redactValue', () => {
   });
 });
 
+describe('redactValue depth limit (fail closed)', () => {
+  function nest(levels: number, leaf: unknown): unknown {
+    let value = leaf;
+    for (let i = 0; i < levels; i += 1) value = { a: value };
+    return value;
+  }
+
+  test('containers up to the limit are kept, deeper ones become [REDACTED]', () => {
+    // root object = depth 0, so MAX_REDACT_DEPTH - 1 wrappers around { x } keep everything
+    const kept = JSON.stringify(redactValue(nest(MAX_REDACT_DEPTH - 1, { x: 'v' })));
+    expect(kept).toContain('"x":"v"');
+    const cut = JSON.stringify(redactValue(nest(MAX_REDACT_DEPTH, { x: 'v' })));
+    expect(cut).not.toContain('"x"');
+    expect(cut).toContain(`"a":"${REDACTED}"`);
+  });
+
+  test('arrays count as levels too', () => {
+    let value: unknown = [SECRET];
+    for (let i = 0; i < MAX_REDACT_DEPTH + 5; i += 1) value = [value];
+    expect(JSON.stringify(redactValue(value))).not.toContain(SECRET);
+  });
+
+  test('100k levels deep: no RangeError, nothing leaks', () => {
+    const deep = nest(100_000, { note: SECRET, password: SECRET });
+    let out: unknown;
+    expect(() => (out = redactValue(deep))).not.toThrow();
+    expect(JSON.stringify(out)).not.toContain(SECRET);
+  });
+});
+
 describe('regex robustness (no catastrophic backtracking)', () => {
   const LIMIT_MS = 1000;
 
@@ -376,6 +434,10 @@ describe('regex robustness (no catastrophic backtracking)', () => {
     ['long userinfo without "@"', `postgres://u:${'p'.repeat(200_000)}`],
     ['many "@" in one segment', `s://u:${'@'.repeat(200_000)}`],
     ['many sk-ant- prefixes', 'sk-ant-'.repeat(50_000)],
+    ['many "://u:" with one "@" at the end', `${'a://u:p'.repeat(50_000)}@h`],
+    ['many "://u:" each with "@"', 'a://u:p@h'.repeat(30_000)],
+    ['many "://u:" separated by spaces', 'a://u:p '.repeat(50_000)],
+    ['long run of "@" after one "://u:"', `a://u:${'@/'.repeat(100_000)}`],
   ])('redactString on %s finishes quickly', (_label, input) => {
     const start = performance.now();
     redactString(input);

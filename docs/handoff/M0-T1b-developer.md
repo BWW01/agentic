@@ -40,7 +40,7 @@ A normalizálás lépései: `toLowerCase()`, majd a `-`, `_`, `.` és minden whi
 - Következmény: egy `tokens: { input: 1 }` alakú objektum is redaktálódik (túlredaktálás, biztonságos irányban).
 - A `tokens_used` normalizálva `tokensused`, nem `tokens` végű, ezért sima kulcs.
 
-**Kivétel:** a `commithash` végű kulcsok (`commitHash`, `merge_commit_hash`) nem érzékenyek. A git commit hash publikus azonosító, és a SPEC szerint a merge-riportok logolják.
+**Kivétel:** ~~a `commithash` végű kulcsok nem érzékenyek~~ (1. körös hiba, a 2. körben javítva: már csak pontos kulcslista és hexa érték, lásd `## 2. kör`). A git commit hash publikus azonosító, és a SPEC szerint a merge-riportok logolják.
 
 **Szándékosan nem érzékeny kulcsok** (tesztekkel rögzítve):
 - `keyboard`, `keyId`, `key_id`, `keys_count`;
@@ -62,7 +62,7 @@ A normalizálás lépései: `toLowerCase()`, majd a `-`, `_`, `.` és minden whi
 
 ### Tartalomalapú redakció (3. pont)
 Minden string értékre fut, kulcstól függetlenül.
-- `://user:pass@` → `://user:[REDACTED]@`. A jelszórész az utolsó `@`-ig tart a `/ ? #` vagy whitespace előtt, így a nyers `@` vagy `:` karaktert tartalmazó jelszó is teljesen redaktálódik.
+- `://user:pass@` → `://user:[REDACTED]@`. (Az 1. körös regex a nyers `/ ? #` karaktert tartalmazó jelszónál semmit nem redaktált. A 2. körben ezt kézi szkenner váltotta fel, lásd `## 2. kör`.)
 - `(?<![A-Za-z0-9])sk-ant-[A-Za-z0-9_-]+` → `[REDACTED]`. **Eltérés a feladat szövegétől:** egykarakteres lookbehind került bele, mert a teszt megmutatta, hogy a `task-ant-colony` szóból `ta[REDACTED]` lett. Az `_` vagy egyéb írásjel utáni kulcs (`x_sk-ant-…`, `KEY=sk-ant-…`) továbbra is redaktálódik.
 - Gyors út: a regex csak akkor fut, ha a string tartalmazza a `://`, illetve a `sk-ant-` részletet.
 
@@ -87,10 +87,59 @@ Ez kb. +15–35%. A többletet az új munka okozza: string-szkennelés, normaliz
 - **Query-paraméterek a szabad szövegben:** a `?access_token=` csak URL/DSN kulcs alatt redaktálódik, a `msg`-ben vagy az `err.message`-ben nem. Ha kell, a `redactUrl` paraméter-szabálya kiterjeszthető a stringekben talált URL-ekre (M3, RunEvent).
 - **Nem plain objektumok:** a `redactValue` az Error, Date, Map és osztálypéldányok értékét változatlanul adja vissza (JSON-szerű bemenetre készült). A loggerben ez nem gond, mert ott már a szerializált soron fut. Az M3 RunEvent-írónak a payloadot JSON-szerű adatként kell átadnia, vagy előtte szerializálnia kell. Ez JSDoc-ban dokumentálva van.
 - **Objektumkulcsok:** maguk a kulcsnevek nem mennek át tartalomalapú redakción (pl. egy kulcsként használt URL).
-- **Jelszó nyers `/` karakterrel** a userinfóban: csak a `/` előtti rész redaktálódik (a jelszavas URL-eket amúgy is URL-kódolni kell).
+- ~~**Jelszó nyers `/` karakterrel**: csak a `/` előtti rész redaktálódik.~~ **Téves állítás volt** (a tester 2. találata): az 1. körben ilyenkor a teljes URL változatlan maradt. A 2. körben javítva.
 - A `.env`-tartalom felismerése szabad szövegben (SPEC 8.1) nem része ennek a feladatnak, ez M3.
 - Az M0 terv „Közös technikai keretek” Logolás sora még a régi listát írja. A T1b szakasz bővíti, a sort nem írtam át (architect döntés, ha egységesíteni kell).
 - A security-handoff 5. pontja (a dobó getter a hívóig propagál) nem volt scope, nem változott.
+
+## 2. kör
+
+A tester `CHANGES_REQUESTED` (`docs/handoff/M0-T1b-tester.md`, `bbf3a0b`) és a koordinátor kérései pontról pontra.
+
+1. **`commithash` kivétel (tester 1. találat):**
+   - Már nem utótag-illesztés. Pontos normalizált kulcslista: `commithash`, `mergecommithash` (`COMMIT_HASH_KEYS`).
+   - Az érték csak akkor marad meg, ha string és `/^[0-9a-f]{7,64}$/i`. Minden más érték (rövid, nem hexa, szám, objektum) `[REDACTED]`.
+   - A `secretcommithash`, `tokencommithash`, `passwordcommithash`, `apikey_commit_hash`, `headCommitHash`, `base_commit_hash` redaktálódik (teszt).
+   - Az `isSensitiveKey('commitHash')` `false`, mert a szabály értékfüggő. Ugyanígy a `*tokens`; ezt a JSDoc rögzíti.
+   - Új utótag: `hashes`, így a `commitHashes` és a `passwordHashes` is redaktálódik.
+2. **URL-jelszó nyers `/`, `?`, `#` karakterrel (tester 2. találat):**
+   - A regexet kézi, lineáris szkenner váltotta fel (`redactUserinfo`).
+   - Minden `://user:` után a jelölt a whitespace-mentes szakasz, a következő `://`-nál elvágva. A jelszó a jelölt UTOLSÓ `@`-jéig redaktálódik (fail-closed). Ha nincs `@`, nincs redakció (`http://localhost:3001/health` érintetlen).
+   - Eredmény: `postgres://u:p/ss@h/d`, `u:p?x@h/d`, `u:p#x@h/d`, `p@s/s`, `p/s@s` → `postgres://u:[REDACTED]@h/d`.
+   - **Ismert túlredaktálás (teszttel rögzítve):** ha a path vagy query is tartalmaz `@`-t, a host is eltűnik (`https://u:p@h/x?mail=a@b` → `https://u:[REDACTED]@b`). Jelszó nélkül is, ha a `host:port` után ugyanabban a szakaszban `@` van (`ssh://host:22/repo@main` → `ssh://host:[REDACTED]@main`).
+   - A vesszővel összefűzött URL-listák (`a://u:p@h,b://v:q@h2`) mindkét eleme külön redaktálódik.
+   - Maradék rés: whitespace vagy nyers `://` a jelszóban.
+   - A futásidő lineáris: a szakaszokat egyszer szkenneljük előre, a jelöltek diszjunktak. 4 új, 100–350k karakteres rosszindulatú bemenet fut 1 s-os korláttal.
+3. **KNOWN GAP tesztek:** a `redact-adversarial.test.ts` két blokkja átfordítva, most `[REDACTED]`-et várnak. A tester `commitHash`-tesztjeiben az `abc123` értéket `abc1234`-re cseréltem (a 6 karakteres már nem hexa git hash a szabály szerint), és új tesztek kerültek a nem hexa és a túl rövid értékre.
+4. **Unicode:**
+   - A kulcs osztályozása előtt NFKC normalizálás fut, és a `\p{Cf}` (zero-width, joiner, BOM) eltávolítódik. A nyomtatható ASCII kulcsoknál ez kimarad (gyors út).
+   - Az `apikey\u200b`, az `api\u200dkey`, a `\ufeffpassword`, a `Ｋey` és az `ＡＰＩ＿ＫＥＹ` érzékeny.
+   - **Korlát:** cirill vagy görög homoglifára nincs tábla. Az `аpi_кey` nem érzékeny (teszt rögzíti).
+5. **Új érzékeny utótagok: `passphrase`, `pwd`, `bearer`, `jwt`** (sima utótag-illesztés).
+   - A `pass` és az `auth` szóhatáros szabályt kapott (`WORD_BOUNDARY_SENSITIVE`, az NFKC-tisztított, záró elválasztó nélküli eredeti kulcson). Érzékeny, ha utolsó szóként áll: a kulcs elején, elválasztó után, vagy camelCase szóként.
+     - Érzékeny: `pass`, `PASS`, `db_pass`, `dbPass`, `SMTP_PASS`, `pass `, `auth`, `basicAuth`, `proxy-auth`, `HTTP_AUTH`.
+     - Nem érzékeny: `bypass`, `BYPASS`, `compass`, `passive`, `passCount`, `oauth`, `OAuth`, `authMode`, `auth_mode`, `authMethod`, `author`.
+   - Indoklás: a „sima utótag” a `bypass`/`compass`/`oauth` szavakat redaktálná, a „csak pontos egyezés” viszont kiengedné a gyakori `db_pass`/`SMTP_PASS`/`basicAuth` mezőket.
+   - Ismert túlredaktálás: `requireAuth: true`, `skipAuth`. Ismert rés: a csupa nagybetűs, elválasztó nélküli `SMTPPASS`.
+   - A `pwd` utótag a `PWD` env-változót (munkakönyvtár) is redaktálja. Ez elfogadható, mert env-et egészben amúgy sem logolunk.
+   - A külön `pwd`/`pass` paraméterlista megszűnt: a `redactUrl` paraméternevekre is az `isSensitiveKey`-t használja, és az most már lefedi őket.
+6. **Mélységi limit:** `MAX_REDACT_DEPTH = 64` (exportálva). Ennél mélyebben minden objektum és tömb `[REDACTED]`, kivétel nélkül.
+   - Teszt: a határ (63 burkoló megmarad, 64 levágva), tömbök, 100k mélység (nincs `RangeError`, nincs szivárgás).
+   - A tester mély JSON-sor tesztje frissítve: a Bun a 100k mély sort parse-olja, ezért most nem a fail-closed sor jön, hanem a 64 szinten levágott, redaktált sor. Mindkét esetben szivárgásmentes.
+7. **Plan:** a `docs/plan/M0.md` „Közös technikai keretek” Logolás sora a T1b szabályaira frissítve.
+
+**Teljesítmény (2. kör, ugyanaz a mérés):**
+
+| eset | main | branch (2. kör) |
+|---|---|---|
+| `redactValue`, 200k elemű tömb | 116–137 ms | 155–183 ms |
+| `redactValue`, 200k kulcsos objektum | 57–66 ms | 78–96 ms |
+| `logger.info`, 200k tömb | 246–276 ms | 313–318 ms |
+| `logger.info`, 200k kulcsos objektum | 125–143 ms | 138–173 ms |
+
+Ez kb. +15–45%. A legnagyobb a 200k egyedi kulcsnál: ott a kulcs-cache nem segít, és minden kulcs osztályozódik. Az ASCII gyors út és a `pass`/`auth` előszűrés nélkül ez kb. +60% volt. Valós logsorokban kevés, ismétlődő kulcs van, ott a cache miatt a többlet a string-szkennelés.
+
+**Eredmények:** `bun test` 420 pass / 0 fail, `bun run lint` zöld, `bun run typecheck` zöld.
 
 ## Következő lépésnek
 - Reviewer:

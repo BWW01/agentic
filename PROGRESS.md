@@ -9,7 +9,7 @@ M0 – Váz (tervezve: `docs/plan/M0.md`, 9 feladat T1–T9; megvalósítás fol
 - M0-T1 Monorepo váz (`feat/monorepo-scaffold`): merge-elve, merge commit: 57ed9e8
 
 ## Folyamatban
-- M0-T1b Logger redakció megerősítése (`feat/logger-redaction-hardening`): fejlesztés kész (`docs/handoff/M0-T1b-developer.md`), review-ra vár (reviewer + security-reviewer javasolt)
+- M0-T1b Logger redakció megerősítése (`feat/logger-redaction-hardening`): tester 1. kör: CHANGES_REQUESTED; a 2. körös javítás kész (`docs/handoff/M0-T1b-developer.md`, `## 2. kör`), újratesztelésre vár, utána reviewer + security-reviewer
 
 ## Következő feladat
 - T2 `feat/db-schema` (a T1b után)

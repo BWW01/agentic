@@ -72,10 +72,29 @@ describe('key separators and exotic characters', () => {
 });
 
 describe('commithash exception', () => {
-  test.each(['commitHash', 'merge_commit_hash', 'commit-hash', 'COMMIT_HASH'])(
-    '%j stays visible',
+  test.each(['commitHash', 'merge_commit_hash', 'commit-hash', 'COMMIT_HASH', 'mergeCommitHash'])(
+    '%j stays visible when the value is a git hash',
     (key) => {
-      expect(redactValue({ [key]: 'abc123' })).toEqual({ [key]: 'abc123' });
+      expect(redactValue({ [key]: 'abc1234' })).toEqual({ [key]: 'abc1234' });
+      const full = '0123456789abcdef0123456789abcdef01234567';
+      expect(redactValue({ [key]: full })).toEqual({ [key]: full });
+    },
+  );
+
+  test.each([
+    ['too short', 'abc123'],
+    ['not hex', FAKE],
+    ['too long', 'a'.repeat(65)],
+    ['number', 1234567],
+    ['object', { sha: 'abc1234' }],
+  ])('commitHash with a %s value is redacted', (_label, value) => {
+    expect(redactValue({ commitHash: value })).toEqual({ commitHash: REDACTED });
+  });
+
+  test.each(['headCommitHash', 'base_commit_hash', 'commitHashes'])(
+    '%j is not on the exact exception list and is redacted',
+    (key) => {
+      expect(redactValue({ [key]: 'abc1234' })).toEqual({ [key]: REDACTED });
     },
   );
 
@@ -90,13 +109,12 @@ describe('commithash exception', () => {
     expect(redactValue({ [key]: 'abc123' })).toEqual({ [key]: REDACTED });
   });
 
-  // KNOWN GAP (tester finding 1): the `commithash` exemption is a suffix match, so a sensitive
-  // word glued in front of it escapes redaction. Characterization of CURRENT behaviour; when
-  // the exemption is tightened this test must be flipped to expect REDACTED.
+  // Fixed tester finding 1 (T1b round 2): the exemption is an exact key list, not a suffix.
   test.each(['secretcommithash', 'tokencommithash', 'passwordcommithash', 'apikey_commit_hash'])(
-    'KNOWN GAP: %j is NOT redacted',
+    '%j is redacted, even with a git-hash-like value',
     (key) => {
-      expect(redactValue({ [key]: FAKE })).toEqual({ [key]: FAKE });
+      expect(redactValue({ [key]: FAKE })).toEqual({ [key]: REDACTED });
+      expect(redactValue({ [key]: 'abc1234' })).toEqual({ [key]: REDACTED });
     },
   );
 });
@@ -237,14 +255,12 @@ describe('URL variants', () => {
     for (const s of Object.values(out)) expect(s).toBe(`postgres://u:${REDACTED}@h/d`);
   });
 
-  // KNOWN GAP (tester finding 2): a raw `/`, `?` or `#` in the password stops the userinfo
-  // match before `@`, so NOTHING is redacted (the developer handoff claims the part before
-  // the `/` is redacted; in fact the whole URL stays intact). Characterization of CURRENT
-  // behaviour; flip when fixed.
+  // Fixed tester finding 2 (T1b round 2): a raw `/`, `?` or `#` in the password fails closed,
+  // everything up to the last `@` of the run is redacted.
   test.each(['postgres://u:p/ss@h/d', 'postgres://u:p?x@h/d', 'postgres://u:p#x@h/d'])(
-    'KNOWN GAP: raw delimiter in password leaves %j intact',
+    'raw delimiter in password is redacted: %j',
     (input) => {
-      expect(redactString(input)).toBe(input);
+      expect(redactString(input)).toBe(`postgres://u:${REDACTED}@h/d`);
     },
   );
 });
@@ -329,15 +345,20 @@ describe('extreme shapes', () => {
     expect(out).not.toContain(FAKE);
   });
 
-  test('very deep nesting: redactValue throws, redactLogLine fails closed', () => {
-    let deep: Record<string, unknown> = { password: FAKE };
+  test('very deep nesting: redactValue cuts the subtree, redactLogLine fails closed', () => {
+    let deep: Record<string, unknown> = { note: FAKE };
     for (let i = 0; i < 100_000; i += 1) deep = { a: deep };
-    expect(() => redactValue(deep)).toThrow(RangeError);
-    // A JSON line nested that deeply cannot be parsed either way: no input echoes back.
+    let cut: unknown;
+    expect(() => (cut = redactValue(deep))).not.toThrow();
+    expect(JSON.stringify(cut)).not.toContain(FAKE);
+    expect(JSON.stringify(cut)).toContain(REDACTED);
+    // A very deep JSON line is either cut at MAX_REDACT_DEPTH or (if the parser gives up)
+    // replaced by the fail-closed line; in both cases nothing below the limit echoes back.
     const line = `${'{"a":'.repeat(100_000)}"${FAKE}"${'}'.repeat(100_000)}\n`;
     const out = redactLogLine(line, 'svc');
     expect(out).not.toContain(FAKE);
-    expect(JSON.parse(out)).toMatchObject({ level: 'error', name: 'svc' });
+    expect(out.length).toBeLessThan(2000);
+    expect(() => JSON.parse(out) as unknown).not.toThrow();
   });
 
   test('the logger survives a very deep object without leaking', () => {
@@ -359,7 +380,7 @@ describe('logger end to end', () => {
           apiKey: FAKE,
           input_tokens: 3,
           tokens: [FAKE],
-          commitHash: 'abc123',
+          commitHash: 'abc1234',
         },
         `connect postgres://v:${FAKE}3@h`,
       );
@@ -368,7 +389,7 @@ describe('logger end to end', () => {
     expect(out).not.toContain(FAKE);
     const parsed = JSON.parse(out) as Record<string, unknown>;
     expect(parsed.input_tokens).toBe(3);
-    expect(parsed.commitHash).toBe('abc123');
+    expect(parsed.commitHash).toBe('abc1234');
     expect(parsed.apiKey).toBe(REDACTED);
   });
 
@@ -384,19 +405,54 @@ describe('logger end to end', () => {
   });
 });
 
-describe('documented limitations of the key rule (advisory)', () => {
-  // Outside the T1b spec list; characterization of CURRENT behaviour.
-  test.each(['passphrase', 'bearer', 'auth', 'jwt', 'pass', 'pwd'])(
-    'key %j is not treated as sensitive',
+describe('key rule after T1b round 2 (tester advisories)', () => {
+  test.each([
+    'passphrase',
+    'KEY_PASSPHRASE',
+    'bearer',
+    'jwt',
+    'idJwt',
+    'pwd',
+    'DB_PWD',
+    'pass',
+    'PASS',
+    'db_pass',
+    'dbPass',
+    'SMTP_PASS',
+    'pass ',
+    'auth',
+    'basicAuth',
+    'proxy-auth',
+    'HTTP_AUTH',
+  ])('key %j is sensitive', (key) => {
+    expect(isSensitiveKey(key)).toBe(true);
+  });
+
+  test.each([
+    'bypass',
+    'BYPASS',
+    'compass',
+    'passive',
+    'passCount',
+    'oauth',
+    'OAuth',
+    'authMode',
+    'auth_mode',
+    'authMethod',
+    'author',
+  ])('key %j is not sensitive (glued word or different last word)', (key) => {
+    expect(isSensitiveKey(key)).toBe(false);
+  });
+
+  test.each(['apikey\u200b', 'api\u200dkey', '\ufeffpassword', 'Ｋey', 'ＡＰＩ＿ＫＥＹ'])(
+    'zero-width / format / fullwidth key %j is normalized and sensitive',
     (key) => {
-      expect(isSensitiveKey(key)).toBe(false);
+      expect(isSensitiveKey(key)).toBe(true);
     },
   );
 
-  test.each(['apikey​', 'Ｋey', 'аpi_кey'])(
-    'trailing zero-width / fullwidth / Cyrillic lookalike %j is not normalized',
-    (key) => {
-      expect(isSensitiveKey(key)).toBe(false);
-    },
-  );
+  // Documented limitation: no homoglyph table; a Cyrillic look-alike is a different word.
+  test('Cyrillic look-alike key is NOT normalized (documented limitation)', () => {
+    expect(isSensitiveKey('аpi_кey')).toBe(false);
+  });
 });
