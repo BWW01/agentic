@@ -1,0 +1,17 @@
+{
+  "name": "@agent-studio/api",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "bun --env-file=../../.env --watch src/index.ts",
+    "typecheck": "bunx --bun tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@agent-studio/db": "workspace:*",
+    "@agent-studio/shared": "workspace:*",
+    "drizzle-orm": "^0.45.4",
+    "hono": "^4.13.23",
+    "zod": "^4.6.7"
+  }
+}

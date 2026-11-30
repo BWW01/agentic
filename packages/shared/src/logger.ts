@@ -94,13 +94,16 @@ function toRedactedData(value: object): unknown {
  * after it is replaced by a redacted copy (fail closed: `%j`, `%o`, `%O`, a non-string message,
  * unmatched extras), except the ones printed as text by `%s`/`%d`/`%i`/`%f`, whose output is
  * already covered by the content-based redaction of `msg`.
+ *
+ * `msgPrefix` is the logger's `msgPrefix` (child option). pino prepends it to the message before
+ * formatting, so its placeholders consume format arguments too and must be counted with it.
  */
-export function redactLogArgs(args: readonly unknown[]): unknown[] {
+export function redactLogArgs(args: readonly unknown[], msgPrefix?: string): unknown[] {
   const first = args[0];
   const msgIndex = first === undefined || typeof first === 'object' ? 1 : 0;
   const msg = args[msgIndex];
   if (args.length <= msgIndex + 1 && (msg === null || typeof msg !== 'object')) return [...args];
-  const textArgs = typeof msg === 'string' ? textArgIndexes(msg) : NO_TEXT_ARGS;
+  const textArgs = typeof msg === 'string' ? textArgIndexes((msgPrefix ?? '') + msg) : NO_TEXT_ARGS;
   return args.map((arg, i) => {
     if (i < msgIndex || arg === null || typeof arg !== 'object') return arg;
     if (i > msgIndex && textArgs.has(i - msgIndex - 1)) return arg;
@@ -125,7 +128,7 @@ export function createLogger(name: string, options: LoggerOptions = {}): Logger 
     },
     hooks: {
       logMethod(args, method) {
-        method.apply(this, redactLogArgs(args) as Parameters<pino.LogFn>);
+        method.apply(this, redactLogArgs(args, this.msgPrefix) as Parameters<pino.LogFn>);
       },
       // Single redaction point on the final serialized line, so log objects, child
       // bindings and serialized errors are all covered.

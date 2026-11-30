@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test } from 'bun:test';
 import { createLogger, redactLogArgs, redactLogLine } from '../src/logger.ts';
+import type { Logger } from '../src/logger.ts';
 import { isSensitiveKey, REDACTED, redactValue } from '../src/redact.ts';
 
 /** Collects log lines in memory; pino writes synchronously to a plain `write` stream. */
@@ -226,6 +227,42 @@ describe('format arguments (%j / %o) are redacted before formatting', () => {
     const { msg } = logged((log) => log.error('failed: %s', new Error('boom')));
     expect(msg).toBe('failed: Error: boom');
   });
+
+  // Regression (T1c security review, finding 2): pino prepends the child `msgPrefix` to the
+  // message before formatting, so a placeholder in the prefix shifts the argument counting.
+  // pino's types parse the placeholders of a literal format string, so each call is spelled out.
+  const password = { password: SECRET };
+  test.each([
+    [
+      '[%j] ',
+      (log: Logger) => log.child({}, { msgPrefix: '[%j] ' }).info('call %s', password),
+      `[{"password":"${REDACTED}"}] call %s`,
+    ],
+    [
+      'repo-100%o ',
+      (log: Logger) => log.child({}, { msgPrefix: 'repo-100%o ' }).info('call %s', password),
+      `repo-100{"password":"${REDACTED}"} call %s`,
+    ],
+    [
+      '[%s] ',
+      (log: Logger) => log.child({}, { msgPrefix: '[%s] ' }).info('call %j', password),
+      '[[object Object]] call %j',
+    ],
+  ])('a msgPrefix %p with placeholders does not leak', (_prefix, call, expected) => {
+    const { raw, msg } = logged(call);
+    expect(raw).not.toContain(SECRET);
+    expect(msg).toBe(expected);
+  });
+
+  test('nested child prefixes are counted together', () => {
+    const { raw } = logged((log) =>
+      log
+        .child({}, { msgPrefix: '%j ' })
+        .child({}, { msgPrefix: '%%x ' })
+        .info({ runId: 'r1' }, 'call %s', { password: SECRET }),
+    );
+    expect(raw).not.toContain(SECRET);
+  });
 });
 
 describe('redactLogArgs', () => {
@@ -251,5 +288,18 @@ describe('redactLogArgs', () => {
   ])('%j: only %s/%d/%i/%f arguments keep their object', (format, params, expected) => {
     expect(redactLogArgs([format, ...params])).toEqual([format, ...expected]);
     expect(redactLogArgs([{ m: 1 }, format, ...params])).toEqual([{ m: 1 }, format, ...expected]);
+  });
+
+  test.each([
+    ['%j ', 'call %s', [obj], [red]],
+    ['%s ', 'call %j', [obj, obj], [obj, red]],
+    ['%% ', 'call %s', [obj], [obj]],
+    ['', 'call %s', [obj], [obj]],
+  ])('msgPrefix %p is counted before the message %p', (prefix, format, params, expected) => {
+    expect(redactLogArgs([format, ...params], prefix)).toEqual([format, ...expected]);
+  });
+
+  test('a msgPrefix does not change the fail-closed handling of a non-string message', () => {
+    expect(redactLogArgs([{ m: 1 }, 5, obj], '%s ')).toEqual([{ m: 1 }, 5, red]);
   });
 });

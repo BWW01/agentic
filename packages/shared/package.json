@@ -10,6 +10,7 @@
     "typecheck": "bunx --bun tsc -p tsconfig.json"
   },
   "dependencies": {
+    "@agent-studio/db": "workspace:*",
     "pino": "^10.4.0",
     "zod": "^4.6.7"
   }

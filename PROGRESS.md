@@ -9,13 +9,14 @@ M0 – Váz (tervezve: `docs/plan/M0.md`, T1–T9 + T1b, T1c; megvalósítás fo
 - M0-T1 Monorepo váz (`feat/monorepo-scaffold`): merge-elve, merge commit: 57ed9e8
 - M0-T1b Logger redakció megerősítése (`feat/logger-redaction-hardening`): merge-elve, merge commit: 79f3a46
 - M0-T2 Drizzle séma, kliens, enum konstansok (`feat/db-schema`): merge-elve, merge commit: 5925e6d. Nyitott kérdések: FK `ON DELETE`, nullability, `workflows` 1:1, slug-regex (`docs/handoff/M0-T2-developer.md`)
-- M0-T1c Redakciós utómunka (`feat/redaction-followups`): merge-elve (`--no-ff`), tester, reviewer és security VERDICT: APPROVE. A merge commit hash-e a main `git log --merges`-ében; a következő feladat branchén kerül ide rögzítésre (a T2-höz hasonlóan).
+- M0-T1c Redakciós utómunka (`feat/redaction-followups`): merge-elve (`--no-ff`), merge commit: 7503f04. Tester, reviewer és security VERDICT: APPROVE.
+- M0-T4 API váz és `/health` (`feat/api-health`): merge-elve (`--no-ff`), merge commit: lásd a következő bejegyzést (a hash a push-policy branchen rögzítve). Tester, reviewer és security VERDICT: APPROVE. Benne a T1c 2. találat (`msgPrefix`) javítása.
 
 ## Folyamatban
 - (nincs)
 
 ## Következő feladat
-- Következő: T4. Sorrend: T4 → T5 → T6 → T7 → T8 → T9 (ember jóváhagy)
+- Következő: T5. Sorrend: T5 → T6 → T7 → T8 → T9 (ember jóváhagy)
 - A T3 (`feat/db-bootstrap`, védett fájlok) a T2 után bármikor jöhet, emberi jóváhagyással.
 
 ## Blokkolók / nyitott kérdések
@@ -26,7 +27,7 @@ M0 – Váz (tervezve: `docs/plan/M0.md`, T1–T9 + T1b, T1c; megvalósítás fo
   - szabad szövegű titok-minták felismerése (`KEY=value`/`key: value` érzékeny kulcsnevekre, `Bearer …`, `.env`-tartalom a tool-kimenetben);
   - a `redactUrl` paraméterkezelése (értékfüggő kulcsok, pl. `*tokens`, `commit_hash` URL-paraméterként) és az `urls`/`uris`-szerű tömbök egységes URL-redakciója.
 - **Halasztott redakciós utómunka** (forrás: `docs/handoff/M0-T1c-security.md`):
-  - 2. találat (`msgPrefix` `%s`-helyőrző számolás): a T4-gyel együtt javítandó (`redactLogArgs(args, this.msgPrefix)`, vagy fail-closed: `%` a prefixben -> nincs `%s` kivétel; teszttel).
+  - 2. találat (`msgPrefix` `%s`-helyőrző számolás): javítva a `feat/api-health` branchen (`redactLogArgs(args, this.msgPrefix)`, regressziós tesztekkel); a T4 merge-ével zárul.
   - 1. és 3. találat (származtatott kulcsnevek: `authHeader`, `MASTER_KEY_V2`, `tokenValue`; rövid nevek: `sid`, `csrf`, `pw`, `creds`, `otp`): kis feladat a T5 előtt vagy azzal, legkésőbb az M3 előtt (a `MASTER_KEY` rotáció elnevezése ütközik az 1. találattal).
   - 4. találat (URL query-paraméterek URL-kulcson kívül, szabad szövegben): M3 tervezéskor, a szabad szöveges minták mellett.
 - **T4 logolási szabályok** (forrás: `docs/handoff/M0-T1c-security.md`, Következő lépésnek):
@@ -34,3 +35,9 @@ M0 – Váz (tervezve: `docs/plan/M0.md`, T1–T9 + T1b, T1c; megvalósítás fo
   - a fejlécek a valódi nevükkel logolandók (ne `authHeader` stb.);
   - env-hibánál csak a változó neve és a Zod `code`/`message` logolandó; `reportInput` ne legyen bekapcsolva, env-objektumot nem logolunk.
   - T5: a nyers session/CSRF token ne kerüljön logba (különösen `sid`/`csrf` néven).
+- **T5 kötelező** (forrás: `docs/handoff/M0-T4-security.md`, `M0-T4-reviewer.md`):
+  - 2. találat (kemény követelmény): hibás JSON -> 400 a parser üzenetének logolása nélkül; `HTTPException` a saját státusza szerint leképezve (csrf 403, 429); body méretkorlát.
+  - 3. találat: csak a kérés-validáció adhat 400-at.
+  - 8. találat: process-szintű unhandled error handler.
+- **T3 jegyzet:** `API_HOST` kerüljön a `.env.example`-be, és futtatandó a `test:db`.
+- **T9 jegyzet:** compose-ban `API_HOST=0.0.0.0` a port publikálása nélkül; healthcheck timeout > 3 s; `/health` pool/`statement_timeout` keményítés (6. találat).
