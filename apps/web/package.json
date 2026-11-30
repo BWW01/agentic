@@ -1,0 +1,20 @@
+{
+  "name": "@agent-studio/web",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "bunx --bun nuxi dev --port 3000",
+    "generate": "bunx --bun nuxi generate",
+    "typecheck": "bunx --bun nuxi typecheck && bunx --bun tsc -p tsconfig.test.json"
+  },
+  "dependencies": {
+    "nuxt": "^3.21.11",
+    "vue": "^3.5.46",
+    "vue-router": "^4.6.4"
+  },
+  "devDependencies": {
+    "@nuxtjs/tailwindcss": "^6.14.0",
+    "vue-tsc": "^3.3.14"
+  }
+}
