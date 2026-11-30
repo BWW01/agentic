@@ -90,6 +90,16 @@ Eredmények:
 - `zod@^4.6.7` és `drizzle-orm@^0.45.4` (`apps/api`): a lockfile-ban már meglévő verziók, új csomag nem került be. A Bun izolált linkere miatt minden workspace-nek deklarálnia kell, amit közvetlenül importál (`z`, `sql`, `eq`).
 - `@agent-studio/db` (workspace) a `shared` függőségeként: a `healthResponseSchema` a `CLAUDE_AUTH_STATUSES`-t a `@agent-studio/db/constants`-ból veszi (a T2 reviewer 4. pontja a T4-re hagyta ezt a döntést). Ma nincs körkörös függőség, mert a `db` nem függ a `shared`-től. Ha valaha függene, a `constants.ts`-t át kell költöztetni a `shared`-be.
 
+## Javítás a review után
+A `docs/handoff/M0-T4-security.md` és a `M0-T4-reviewer.md` / `M0-T4-tester.md` alapján (commit `fix(api): bind to API_HOST ...`):
+- **Security 1. (közepes):** új, opcionális `API_HOST` env (Zod: host név vagy IP, alapértelmezés `127.0.0.1`), a `Bun.serve` `hostname`-jeként átadva (`index.ts`). Teszt: az alapértelmezés és a `0.0.0.0` az `env.test.ts`-ben, valamint egy érvénytelen érték (az értéke nem jelenik meg). Az `index.test.ts` a `127.0.0.1`-en éri el a szervert.
+- **Security 7. (alacsony):** a `health-route.test.ts` env-szivárgás-tesztje csak a változók *nevét* hasonlítja össze, így egy hibás futás sem írja ki a valódi `.env`-értéket.
+- **Reviewer/tester (kozmetikai):** a `DATABASE_URL` fix env-üzenete `expected a postgres:// connection URL` lett. A korábbi URL-szerű mintát a tartalomalapú redakció `[REDACTED]`-re csonkította. Erre a szövegre teszt nem hivatkozott.
+- Diff `bun.lock` és `docs/` nélkül: 1486 sor (+1479 / −7), a limit 1500.
+- **T3/T9 teendő:**
+  - az `API_HOST` kerüljön a `.env.example`-be (alapértelmezés `127.0.0.1`, kommenttel);
+  - a T9 compose-ban az `api` konténer `API_HOST=0.0.0.0`-t kapjon, mert a konténeren belül a Caddynek el kell érnie, de a port **ne legyen publikálva** a hostra (védett fájl, emberi jóváhagyás).
+
 ## Nyitott kérdések / kockázatok
 1. **Backtick a `not_logged_in` üzenetben.** A SPEC 7.5 és a terv forrásszövegében a `claude` backtickek között áll, és a „pontosan” szó miatt a backtickeket is meghagytam a stringben. Ha a markdown-renderelés utáni szöveg a cél (backtick nélkül), az egy sor módosítás. A T8 (UI) vagy jelenítse meg kódként, vagy döntsünk most.
 2. **A runner által tárolt `message`-et az api nem adja tovább.** Státuszonként fix magyar szöveget ad, mert a tárolt üzenet tartalmazhat útvonalat (pl. ENOENT). Emiatt az `error` altípusai (nincs bináris, timeout, érvénytelen JSON) nem különböznek a `/health`-ben. Ha kell, a T6 tároljon egy whitelistelt `errorKind` mezőt (szerződésbővítés).
