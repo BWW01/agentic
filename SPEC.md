@@ -111,6 +111,7 @@ agent-studio/
 |---|---|---|
 | id | uuid | |
 | name | text | |
+| slug | text, unique | kebab-case; a worktree útvonalában használjuk (7.2) |
 | description | text | |
 | workspace_type | enum `git` \| `folder` | |
 | workspace_path | text | abszolút útvonal a runner gépén |
@@ -480,6 +481,7 @@ DATABASE_URL=postgres://...
 MASTER_KEY=<32 byte base64>
 ADMIN_PASSWORD_HASH=<argon2>
 SESSION_SECRET=<random>
+COOKIE_SECURE=false                  # true, ha HTTPS mögött fut (Secure cookie flag)
 RUNNER_MAX_CONCURRENT=1
 RUN_TIMEOUT_MINUTES=120
 WORKSPACE_ROOTS=/home/user/projects   # csak ezeken belüli útvonal adható meg projektnek

@@ -15,7 +15,7 @@ Ha bármelyik nem teljesül, NE merge-elj: írd meg a handoffot `BLOCKED` státu
 2. Ha a változás runner-, auth-, titok-, fájlrendszer- vagy shell-kódot érint: a legutolsó `*-security.md` is `VERDICT: APPROVE`.
 3. Ha van `*-tester.md`, az is `VERDICT: APPROVE`.
 4. A diff nem érint védett fájlt: `git diff --name-only main...HEAD` nem tartalmaz `.env*`, `migrations/`, `.github/workflows/`, `docker-compose*.yml` vagy `Caddyfile` útvonalat.
-5. A diff kisebb, mint 1500 sor (`git diff --shortstat main...HEAD`).
+5. A diff kisebb, mint 1500 sor; a generált lockfile nem számít bele (`git diff --shortstat main...HEAD -- . ':!bun.lock'`).
 6. A munkakönyvtár tiszta (`git status --porcelain` üres).
 
 ## 2. Integráció
