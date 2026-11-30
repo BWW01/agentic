@@ -58,4 +58,25 @@ describe('runCommand (Bun.spawn)', () => {
     });
     await expect(pending).rejects.toMatchObject({ code: 'ENOENT' });
   });
+
+  test('output above the 1 MiB cap kills the process: no exit code, a truncated stdout', async () => {
+    const result = await runCommand([BUN, '-e', 'process.stdout.write("x".repeat(3_000_000))'], {
+      env: ENV,
+      timeoutMs: 10_000,
+    });
+    expect(result.exitCode).toBeNull();
+    expect(result.timedOut).toBe(false);
+    expect(result.stdout.length).toBeLessThan(3_000_000);
+  });
+
+  test('an already aborted signal rejects without leaving a process', async () => {
+    const controller = new AbortController();
+    controller.abort();
+    const pending = runCommand([BUN, '-e', 'setTimeout(() => {}, 5000)'], {
+      env: ENV,
+      timeoutMs: 10_000,
+      signal: controller.signal,
+    });
+    await expect(pending).rejects.toBeDefined();
+  });
 });
