@@ -1,0 +1,46 @@
+# AgentStudio – projekt szabályok
+
+Ez a fájl minden agentre vonatkozik. A teljes specifikáció: `SPEC.md` (ez az igazság forrása).
+
+## Stack és parancsok
+- Runtime: Bun, TypeScript strict, monorepo (`apps/api`, `apps/runner`, `apps/web`, `packages/db`, `packages/shared`)
+- Backend: Hono · DB: PostgreSQL + Drizzle · Frontend: Nuxt 3 + Tailwind CSS (saját komponensek, nincs UI-kit) · Validáció: Zod
+- A runner a **hoston** fut (nem konténerben), mert előfizetéses módban a bejelentkezett `claude` CLI-t használja (ADR 0002)
+- Telepítés: `bun install`
+- Tesztek: `bun test`
+- Lint + típusellenőrzés: `bun run lint` és `bun run typecheck`
+- Fejlesztői környezet: `docker compose up -d db`, majd `bun run dev` (api + web), külön terminálban `bun run runner`
+- Migráció: `bun run db:generate` és `bun run db:migrate`
+
+## "Kész" definíció (minden feladatra)
+1. `bun test`, `bun run lint` és `bun run typecheck` hiba nélkül lefut.
+2. Az új logikához van teszt.
+3. A változás megfelel a feladat elfogadási feltételeinek és a `SPEC.md`-nek.
+4. A `PROGRESS.md` frissítve van.
+
+## Munkaszabályok
+- Egy feladat = egy branch (`feat/<rövid-név>`) = egy kis, áttekinthető változás. Main-re soha ne commitolj közvetlenül.
+- Merge-et a `main`-be **kizárólag az `integrator` agent** végez, és csak akkor, ha a reviewer (és ha érintett, a security-reviewer) `APPROVE`-ot adott, a tesztek pedig zöldek. A többi agent nem merge-el és nem pusholhat. Force push és history-átírás senkinek nem megengedett.
+- Védett fájlok (`.env*`, `**/migrations/**`, `.github/workflows/**`, `docker-compose*.yml`, `Caddyfile`) változásánál az integrator nem merge-el automatikusan: megáll és szól az embernek.
+- A spectől eltérni csak indokolt esetben szabad, és akkor ADR-t kell írni a `docs/decisions/NNNN-cim.md` alá (Kontextus / Döntés / Következmények).
+- Ha valami nem egyértelmű, ne találgass: írd a kérdést a handoff fájl "Nyitott kérdések" részébe, vagy kérdezd meg az embert.
+- Külső könyvtár API-ját (különösen a `@anthropic-ai/claude-agent-sdk`-t) a hivatalos dokumentációból ellenőrizd, mielőtt kódot írsz rá. Ne memóriából dolgozz.
+- Új függőséget csak indoklással vegyél fel (a handoffban jelezd).
+
+## Kódstílus
+- Kód, azonosítók, commitok: angolul. UI szövegek: magyarul.
+- Commit formátum: `type(scope): leírás` (pl. `feat(runner): add worktree setup`).
+- Az SDK-t mindig az `AgentEngine` interfész mögött használd (tesztelhetőség).
+- Minden API-bemenetet Zod-dal validálj; a sémák a `packages/shared`-ben vannak.
+- Nincs `any`, kivéve indokolt, kommentezett esetben.
+
+## Biztonság
+- Titkot (API kulcs, jelszó, `.env` tartalom) soha ne írj logba, tesztbe, fixture-be vagy commitba.
+- A `.env*` fájlokat ne olvasd és ne módosítsd, kivéve a `.env.example`-t.
+- Ne futtass destruktív parancsot (`rm -rf`, `git reset --hard`, DB drop) a saját worktree-den kívül.
+
+## Átadás (handoff) agentek között
+- Minden agent a munkája végén rövid átadót ír ide: `docs/handoff/<feladat>-<szerep>.md`
+  - `## Összefoglaló` · `## Mit csináltam` · `## Nyitott kérdések / kockázatok` · `## Következő lépésnek`
+- A reviewer és a security-reviewer utolsó sora: `VERDICT: APPROVE` vagy `VERDICT: CHANGES_REQUESTED`.
+- Az állapot nyilvántartása a `PROGRESS.md`-ben van (mérföldkő, kész feladatok, következő feladat, blokkolók).
