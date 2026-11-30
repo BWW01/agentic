@@ -12,6 +12,7 @@ M0 – Váz (tervezve: `docs/plan/M0.md`, T1–T9 + T1b, T1c; megvalósítás fo
 - M0-T1c Redakciós utómunka (`feat/redaction-followups`): merge-elve (`--no-ff`), merge commit: 7503f04. Tester, reviewer és security VERDICT: APPROVE.
 - M0-T4 API váz és `/health` (`feat/api-health`): merge-elve (`--no-ff`), merge commit: 954e22e. Tester, reviewer és security VERDICT: APPROVE. Benne a T1c 2. találat (`msgPrefix`) javítása.
 - Push-policy (`feat/push-policy`): az integrator a sikeres merge után pushol a `main`-t az `origin`-ra (szabályok: `CLAUDE.md`, `.claude/agents/integrator.md`, `docs/plan/M0.md` 9. döntés).
+- Szabály-merge: integrator merge-kapu és `Átnézett commit` hash-ek (`feat/integrator-final-review`), valamint az orchestrator push-joga az integrator hiánya esetén (`feat/orchestrator-push`). Csak szabályok/dokumentáció, kód nincs.
 
 ## Folyamatban
 - (nincs)
