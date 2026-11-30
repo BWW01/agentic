@@ -54,7 +54,7 @@ Ha bármelyik nem teljesül, NE merge-elj: írd meg a handoffot `BLOCKED` státu
    ```
 7. Tesztek a `main`-en: `cd $MAIN && bun install --frozen-lockfile && bun test && bun run lint && bun run typecheck`. Ha pirosak (nem várt eset), azonnal: `git -C $MAIN revert -m 1 HEAD --no-edit`, és állj meg `BLOCKED` státusszal.
 8. Takarítás: ha a `WT` tiszta, `git -C $MAIN worktree remove $WT`, majd `git -C $MAIN branch -d <branch>`. Ha a `WT` nem tiszta: ne töröld se a worktree-t, se a branchet, és jelezd a riportban (a merge ettől érvényes).
-9. Push: `git -C $MAIN push origin main` (force nélkül). Csak a `main` megy fel, a feature branchek helyben maradnak. Ha a push nem sikerül (elutasítás, pl. non-fast-forward, hálózati vagy hitelesítési hiba), ne pullolj és ne rebase-elj: állj meg `BLOCKED` státusszal (a merge helyben megmarad), és szólj az embernek.
+9. Push: `git -C $MAIN push origin main` (force nélkül). Csak a `main` megy fel, a feature branchek helyben maradnak. Ha a push nem sikerül (elutasítás, pl. non-fast-forward, hálózati vagy hitelesítési hiba), ne pullolj és ne rebase-elj: állj meg `BLOCKED` státusszal (a merge helyben megmarad), és szólj az embernek; a riportban jelezd, hogy a push elmaradt, az orchestrator a `CLAUDE.md` szerint pótolhatja.
 
 ## Kimenet
 Handoff: `docs/handoff/<feladat>-integrator.md` (a 2.5. lépésben commitolva a branchre)
