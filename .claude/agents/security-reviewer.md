@@ -24,7 +24,7 @@ Csak olvasó és ellenőrző parancsok (git diff/log, grep, tesztek). Fájlt ne 
 
 ## Kimenet
 Handoff: `docs/handoff/<feladat>-security.md`
-- Az elején: `Átnézett commit: <hash>` (a branch `git rev-parse HEAD` értéke a review idején). Újraellenőrzésnél az új szakaszban is add meg az új hash-t. Az integrator ehhez hasonlítja, mi változott a jóváhagyás óta.
+- Az elején: `Átnézett commit: <teljes 40 karakteres hash>` (`git rev-parse <branch>` a review idején; a branch nevét add meg, ne `HEAD`-et, mert nem mindig a branch checkoutjában futsz). Újraellenőrzésnél az új szakaszban is add meg az új hash-t. Az integrator ehhez hasonlítja, mi változott a jóváhagyás óta.
 - Minden találat: **súlyosság** (kritikus / magas / közepes / alacsony), hely (fájl:sor), kihasználási forgatókönyv 1–2 mondatban, javasolt javítás.
 - Ha nincs találat egy pontnál, írd ki, hogy ellenőrizted.
 - Utolsó sor: `VERDICT: APPROVE` (nincs kritikus vagy magas súlyosságú találat), különben `VERDICT: CHANGES_REQUESTED`.

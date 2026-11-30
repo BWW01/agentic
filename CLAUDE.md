@@ -20,7 +20,8 @@ Ez a fájl minden agentre vonatkozik. A teljes specifikáció: `SPEC.md` (ez az 
 
 ## Munkaszabályok
 - Egy feladat = egy branch (`feat/<rövid-név>`) = egy kis, áttekinthető változás. Main-re soha ne commitolj közvetlenül.
-- Merge-et a `main`-be **kizárólag az `integrator` agent** végez, és csak akkor, ha a reviewer (és ha érintett, a security-reviewer) `APPROVE`-ot adott, a tesztek pedig zöldek. Remote: `origin` (GitHub). Pusht is **kizárólag az integrator** végez, és csak a `main`-t, sikeres merge és zöld tesztek után; a feature branchek helyben maradnak. Merge előtt az integrator utolsó review-t végez a végleges diffen (merge-kapu: nincs jóváhagyás utáni kód, nincs tesztgyengítés, titok vagy scope-on kívüli fájl); ez nem helyettesíti a független reviewert. A többi agent nem merge-el és nem pusholhat. Force push és history-átírás senkinek nem megengedett.
+- A fő checkout (`/home/richrd/projects/agent-studio`) mindig a `main`-en áll; minden feladat a saját worktree-jében készül: `/home/richrd/projects/agent-studio-wt/<rövid-név>`. Párhuzamos feladatoknál a `PROGRESS.md`-t a developer nem szerkeszti, azt az integrator frissíti merge-kor.
+- Merge-et a `main`-be **kizárólag az `integrator` agent** végez, és csak akkor, ha a reviewer (és ha érintett, a security-reviewer) `APPROVE`-ot adott, a tesztek pedig zöldek. Remote: `origin` (GitHub). Pusht az integrator végez, és csak a `main`-t, sikeres merge és zöld tesztek után; a feature branchek helyben maradnak. Az ember (2026-11-30) az orchestratornak (fő session) is állandó push-jogot adott a `main`-re, ugyanezekkel a feltételekkel (`git fetch`, `merge-base --is-ancestor origin/main main`, force nélkül). Merge előtt az integrator utolsó review-t végez a végleges diffen (merge-kapu: nincs jóváhagyás utáni kód, nincs tesztgyengítés, titok vagy scope-on kívüli fájl); ez nem helyettesíti a független reviewert. A többi agent nem merge-el és nem pusholhat. Force push és history-átírás senkinek nem megengedett.
 - Védett fájlok (`.env*`, `**/migrations/**`, `.github/workflows/**`, `docker-compose*.yml`, `Caddyfile`) változásánál az integrator nem merge-el automatikusan: megáll és szól az embernek.
 - A spectől eltérni csak indokolt esetben szabad, és akkor ADR-t kell írni a `docs/decisions/NNNN-cim.md` alá (Kontextus / Döntés / Következmények).
 - Ha valami nem egyértelmű, ne találgass: írd a kérdést a handoff fájl "Nyitott kérdések" részébe, vagy kérdezd meg az embert.
@@ -37,10 +38,10 @@ Ez a fájl minden agentre vonatkozik. A teljes specifikáció: `SPEC.md` (ez az 
 ## Biztonság
 - Titkot (API kulcs, jelszó, `.env` tartalom) soha ne írj logba, tesztbe, fixture-be vagy commitba.
 - A `.env*` fájlokat ne olvasd és ne módosítsd, kivéve a `.env.example`-t.
-- Ne futtass destruktív parancsot (`rm -rf`, `git reset --hard`, DB drop) a saját worktree-den kívül.
+- Ne futtass destruktív parancsot (`rm -rf`, `git reset --hard`, DB drop) a saját worktree-den kívül. Kivétel: az integrator merge után eltávolíthatja a merge-elt branch tiszta worktree-jét (`git worktree remove`, `--force` nélkül).
 
 ## Átadás (handoff) agentek között
 - Minden agent a munkája végén rövid átadót ír ide: `docs/handoff/<feladat>-<szerep>.md`
   - `## Összefoglaló` · `## Mit csináltam` · `## Nyitott kérdések / kockázatok` · `## Következő lépésnek`
-- A reviewer és a security-reviewer utolsó sora: `VERDICT: APPROVE` vagy `VERDICT: CHANGES_REQUESTED`.
+- A reviewer és a security-reviewer handoffja az elején rögzíti az `Átnézett commit: <hash>` sort, az utolsó sora pedig: `VERDICT: APPROVE` vagy `VERDICT: CHANGES_REQUESTED`.
 - Az állapot nyilvántartása a `PROGRESS.md`-ben van (mérföldkő, kész feladatok, következő feladat, blokkolók).
