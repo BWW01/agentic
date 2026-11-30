@@ -1,5 +1,25 @@
 export { apiError, errorCodeSchema, errorResponseSchema } from './errors.ts';
 export type { ErrorResponse } from './errors.ts';
+export {
+  CLAUDE_AUTH_CHECK_STATUSES,
+  claudeAuthCheckSchema,
+  DB_CHECK_STATUSES,
+  dbCheckSchema,
+  HEALTH_STATUSES,
+  healthResponseSchema,
+  RUNNER_CHECK_STATUSES,
+  runnerCheckSchema,
+} from './health.ts';
+export type {
+  ClaudeAuthCheck,
+  ClaudeAuthCheckStatus,
+  DbCheck,
+  DbCheckStatus,
+  HealthResponse,
+  HealthStatus,
+  RunnerCheck,
+  RunnerCheckStatus,
+} from './health.ts';
 export { createLogger, redactLogLine } from './logger.ts';
 export {
   isSensitiveKey,
