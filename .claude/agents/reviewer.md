@@ -23,6 +23,7 @@ Csak olvasó és ellenőrző parancsokat futtass (git diff/log/show, tesztek, li
 
 ## Kimenet
 Handoff: `docs/handoff/<feladat>-reviewer.md`
+- Az elején: `Átnézett commit: <teljes 40 karakteres hash>` (`git rev-parse <branch>` a review idején; a branch nevét add meg, ne `HEAD`-et, mert nem mindig a branch checkoutjában futsz). Újraellenőrzésnél az új szakaszban is add meg az új hash-t. Az integrator ehhez hasonlítja, mi változott a jóváhagyás óta.
 - `## Összefoglaló` (2–3 mondat)
 - `## Blokkoló problémák` – számozva, fájl:sor hivatkozással, mi a baj és mi a javasolt irány
 - `## Nem blokkoló javaslatok`
