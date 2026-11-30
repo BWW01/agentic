@@ -180,9 +180,8 @@ describe('sk-ant- variants', () => {
     expect(redactString(input)).toBe(expected);
   });
 
-  test('prefix inside a word is left alone (documented lookbehind deviation)', () => {
-    expect(redactString('task-ant-colony')).toBe('task-ant-colony');
-    expect(redactString('1sk-ant-fake')).toBe('1sk-ant-fake');
+  test('prefix glued to a preceding letter or digit is redacted too (no lookbehind)', () => {
+    expect(redactString('1sk-ant-fake')).toBe(`1${REDACTED}`);
   });
 
   test('a bare prefix without key body is not changed', () => {
@@ -540,7 +539,7 @@ describe('T1b round 2: new rules do not open gaps', () => {
     expect(isSensitiveKey(key)).toBe(true);
   });
 
-  test.each(['authz', 'author_', 'OAUTH', 'session_id', 'Password2'])(
+  test.each(['authz', 'author_', 'OAUTH', 'session_id'])(
     'not sensitive (characterization) %j',
     (key) => {
       expect(isSensitiveKey(key)).toBe(false);
@@ -616,6 +615,10 @@ describe('T1b round 2: linear running time', () => {
     [`${'a'.repeat(N)}pass`],
     [`pass${'\u200b'.repeat(N)}`],
     [`${'é'.repeat(N)}Auth`],
+    [`key${'1'.repeat(N)}`],
+    [`${'1]'.repeat(N)}x`],
+    [`${'passwor'.repeat(N)}`],
+    [`${'hex'.repeat(N)}`],
   ])('isSensitiveKey on a pathological key', (key) => {
     const t = performance.now();
     isSensitiveKey(key);

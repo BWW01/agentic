@@ -42,10 +42,47 @@ const SENSITIVE_SUFFIXES: readonly string[] = [
 ];
 
 /**
+ * A normalized key is sensitive when it CONTAINS one of these strong words anywhere, so derived
+ * names such as `passwordConfirm`, `password_confirmation`, `secretValue`, `privateKeyPem` or
+ * `apiKeyEncrypted` are redacted. This deliberately over-redacts look-alikes (`passwordPolicy`,
+ * `secretaryName`, `cookieConsent`); that is the safe failure mode. Checked before every
+ * exception, so `passwordTokens` or `secretCommitHash` are always redacted.
+ */
+const SENSITIVE_WORDS: readonly string[] = [
+  'password',
+  'passwd',
+  'passphrase',
+  'secret',
+  'apikey',
+  'privatekey',
+  'credential',
+  'authorization',
+  'cookie',
+];
+
+/**
+ * Encoding qualifiers dropped (once) from the end of a normalized key before the suffix rules,
+ * so `master_key_b64`, `signingKeyHex` or `session_token_raw` count as their base word.
+ */
+const KEY_QUALIFIERS: readonly string[] = [
+  'b64',
+  'base64',
+  'hex',
+  'pem',
+  'enc',
+  'encoded',
+  'encrypted',
+  'ciphertext',
+  'raw',
+  'bytes',
+];
+
+/**
  * `pass` / `auth` as the last word of the key: at the start, after a separator, or as a
  * camelCase word (`dbPass`, `SMTP_PASS`, `basicAuth`, `proxy-auth`). Glued lowercase or
  * uppercase words (`bypass`, `BYPASS`, `compass`, `oauth`, `OAuth`) do not match.
- * Applied to the NFKC-normalized key without format characters and trailing separators.
+ * Applied to the NFKC-normalized key without format characters and trailing noise
+ * (separators, punctuation, digits: `db_pass1`, `dbPass:`).
  */
 const WORD_BOUNDARY_SENSITIVE =
   /(?:(?:^|[^\p{L}\p{N}])(?:pass|auth)|(?:^|[^\p{L}\p{N}]|[\p{Ll}\p{N}])(?:Pass|PASS|Auth|AUTH))$/u;
@@ -108,9 +145,26 @@ function suffixPattern(suffixes: readonly string[]): RegExp {
 
 const SENSITIVE_RE = suffixPattern(SENSITIVE_SUFFIXES);
 const URL_RE = suffixPattern(URL_SUFFIXES);
+// Unanchored alternation of short literals: linear in the key length.
+const SENSITIVE_WORD_RE = new RegExp(SENSITIVE_WORDS.join('|'));
 
-function isSeparatorCode(code: number): boolean {
-  return code === 0x2d || code === 0x5f || code === 0x2e || isWhitespaceCode(code);
+function isAsciiLetterCode(code: number): boolean {
+  return (code >= 0x41 && code <= 0x5a) || (code >= 0x61 && code <= 0x7a);
+}
+
+function isAsciiDigitCode(code: number): boolean {
+  return code >= 0x30 && code <= 0x39;
+}
+
+/**
+ * Trailing "noise" after the last word of a key: whitespace and every printable ASCII character
+ * that is not a letter (`-` `_` `.` `:` `[` `]` `'` `"` …), and digits unless `keepDigits`.
+ * Non-ASCII letters and digits are never noise.
+ */
+function isTrailingNoiseCode(code: number, keepDigits: boolean): boolean {
+  if (code > 0x7e) return isWhitespaceCode(code);
+  if (isAsciiLetterCode(code)) return false;
+  return !(keepDigits && isAsciiDigitCode(code));
 }
 
 /** Matches the characters of the regex `\s`. */
@@ -131,11 +185,27 @@ function isWhitespaceCode(code: number): boolean {
   );
 }
 
-/** Removes trailing separators with a plain loop (an end-anchored regex could be quadratic). */
-function trimTrailingSeparators(value: string): string {
+/** Removes trailing noise with a plain loop (an end-anchored regex could be quadratic). */
+function trimTrailingNoise(value: string, keepDigits: boolean): string {
   let end = value.length;
-  while (end > 0 && isSeparatorCode(value.charCodeAt(end - 1))) end -= 1;
+  while (end > 0 && isTrailingNoiseCode(value.charCodeAt(end - 1), keepDigits)) end -= 1;
   return value.slice(0, end);
+}
+
+/**
+ * The last word of a normalized key, without decorations: trailing punctuation, one encoding
+ * qualifier ({@link KEY_QUALIFIERS}) and trailing digits. `password:` → `password`,
+ * `user[password]` → `user[password`, `apikey1` → `apikey`, `masterkeyb64` → `masterkey`.
+ */
+function stripKeyDecorations(normalized: string): string {
+  let base = trimTrailingNoise(normalized, true);
+  for (const qualifier of KEY_QUALIFIERS) {
+    if (base.length > qualifier.length && base.endsWith(qualifier)) {
+      base = base.slice(0, -qualifier.length);
+      break;
+    }
+  }
+  return trimTrailingNoise(base, false);
 }
 
 type KeyKind = 'secret' | 'tokens' | 'commithash' | 'url' | 'plain';
@@ -143,23 +213,27 @@ type KeyKind = 'secret' | 'tokens' | 'commithash' | 'url' | 'plain';
 function classifyKey(key: string): KeyKind {
   const cleaned = cleanKey(key);
   const normalized = cleaned.toLowerCase().replace(KEY_SEPARATORS, '');
-  if (COMMIT_HASH_KEYS.has(normalized)) return 'commithash';
-  if (SENSITIVE_RE.test(normalized)) return 'secret';
+  if (SENSITIVE_WORD_RE.test(normalized)) return 'secret';
+  const base = stripKeyDecorations(normalized);
+  if (COMMIT_HASH_KEYS.has(base)) return 'commithash';
+  if (SENSITIVE_RE.test(base)) return 'secret';
   if (
-    (normalized.endsWith('pass') || normalized.endsWith('auth')) &&
-    WORD_BOUNDARY_SENSITIVE.test(trimTrailingSeparators(cleaned))
+    (base.endsWith('pass') || base.endsWith('auth')) &&
+    WORD_BOUNDARY_SENSITIVE.test(trimTrailingNoise(cleaned, false))
   ) {
     return 'secret';
   }
-  if (normalized.endsWith(TOKENS_SUFFIX)) return 'tokens';
-  if (URL_RE.test(normalized)) return 'url';
+  if (base.endsWith(TOKENS_SUFFIX)) return 'tokens';
+  if (URL_RE.test(base)) return 'url';
   return 'plain';
 }
 
 /**
  * Whether a field with this name is always redacted as a whole, e.g. `password`, `API_KEY`,
  * `x-api-key`, `apiKey`, `tokenHash`, `access_token`, `Proxy-Authorization`, `Set-Cookie`,
- * `session`, `credentials`, `passphrase`, `jwt`, `dbPass`, `basicAuth`.
+ * `session`, `credentials`, `passphrase`, `jwt`, `dbPass`, `basicAuth`, and derived names:
+ * `Password2`, `passwordConfirm`, `user[password]`, `secretValue`, `apiKey1`, `master_key_b64`.
+ * Over-redacted on purpose: `passwordPolicy`, `secretaryName`, `cookieConsent`.
  * Not sensitive: `keyboard`, `sessionId`, `bypass`, `authMode`.
  * Keys with a value-dependent rule (`*tokens`, `commitHash`) return `false` here; only
  * {@link redactValue} sees their values.
@@ -170,17 +244,28 @@ export function isSensitiveKey(key: string): boolean {
 
 /** Whether the string value of this field is a URL/DSN that gets URL redaction. */
 export function isUrlKey(key: string): boolean {
-  return URL_RE.test(normalizeKey(key));
+  return URL_RE.test(stripKeyDecorations(normalizeKey(key)));
 }
 
-/** Log keys have low cardinality; a small bounded cache keeps redaction of big payloads cheap. */
+/**
+ * Log keys have low cardinality; a small bounded cache keeps redaction of big payloads cheap.
+ * Keys longer than {@link KEY_CACHE_MAX_KEY_LENGTH} are classified but never stored, so a
+ * payload with many huge keys cannot pin memory (at most 4096 × 256 characters).
+ */
 const KEY_CACHE_LIMIT = 4096;
+const KEY_CACHE_MAX_KEY_LENGTH = 256;
 const keyCache = new Map<string, KeyKind>();
+
+/** @internal Test hook: whether the classification of `key` is currently cached. */
+export function isKeyCached(key: string): boolean {
+  return keyCache.has(key);
+}
 
 function cachedKeyKind(key: string): KeyKind {
   let kind = keyCache.get(key);
   if (kind === undefined) {
     kind = classifyKey(key);
+    if (key.length > KEY_CACHE_MAX_KEY_LENGTH) return kind;
     if (keyCache.size >= KEY_CACHE_LIMIT) keyCache.clear();
     keyCache.set(key, kind);
   }
@@ -254,12 +339,14 @@ function redactUserinfo(s: string): string {
 /*
  * Regex notes (no catastrophic backtracking):
  * - URL userinfo is handled by the hand-written linear scanner above.
- * - ANTHROPIC_KEY starts at a literal prefix and uses a single character class. The one-char
- *   lookbehind skips words that merely contain the prefix (`task-ant-…`).
+ * - ANTHROPIC_KEY starts at a literal prefix and uses a single character class. There is
+ *   deliberately no lookbehind: `Bearersk-ant-…`, `Bearer%20sk-ant-…`, `key%3Dsk-ant-…` and an
+ *   escaped `\nsk-ant-…` inside JSON text must all match. The price is over-redaction of words
+ *   that merely contain the prefix (`task-ant-colony` → `ta[REDACTED]`); accepted (fail closed).
  * - URL_PARAM only starts after a separator; the name class excludes `=`, so a failed attempt
  *   costs at most one forward and one backward scan of that segment.
  */
-const ANTHROPIC_KEY = /(?<![A-Za-z0-9])sk-ant-[A-Za-z0-9_-]+/g;
+const ANTHROPIC_KEY = /sk-ant-[A-Za-z0-9_-]+/g;
 const URL_PARAM = /(^|[?&;\s])([^=&;\s?#]+)=([^&;\s#]*)/g;
 
 /**
