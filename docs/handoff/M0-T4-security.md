@@ -129,4 +129,20 @@ A második közepes találat a T5-öt érinti, a T4-ben nem elérhető. A hibás
 - T6: a `loginExpiresAt` formátumának rögzítése és szigorítása (5.).
 - T9: `API_HOST=0.0.0.0` az `api` konténerben, port publikálása nélkül (1.); `/health` single-flight/cache és `statement_timeout` (6.); biztonsági fejlécek a Caddyben (10.).
 
+Az eredeti értékelés verdiktje APPROVE volt.
+
+## Újraellenőrzés (4a20f7a)
+Ellenőriztem: `git show 4a20f7a`, `bun test` a `34ec0a7` HEAD-en (0 fail, 4 skip, 3 todo), és bind-próbát futtattam a valódi belépési ponttal (`--no-env-file`, explicit env).
+
+- **1. találat (bind): zárva.**
+  - Az `API_HOST` alapértelmezése `127.0.0.1`, és `hostname`-ként jut el a `Bun.serve`-hez (`apps/api/src/index.ts:15`).
+  - Próba alapértelmezéssel: a `ss` szerint `127.0.0.1:<port>`, a loopbacken 503, az eth0 címen nem érhető el. `API_HOST=0.0.0.0` esetén mindkettőn elérhető, ahogy várható.
+  - A validáció (`^[A-Za-z0-9.:-]{1,253}$`) elég szigorú. Kizárja a sémát, a userinfót (`@`), a `/`-t, a szóközt, a vezérlőkaraktereket és az üres értéket. IPv4-et, IPv6-ot (`::1`, `::`) és hostnevet enged.
+  - Hibás értéknél (`http://evil@x/`, `evil host\n`, üres) a kilépési kód 1, és csak a név, `code: invalid_format` és fix üzenet jelenik meg; az érték nem. Ezt teszt is fedi (`env.test.ts`).
+- **Info (új, nem blokkol):** egy formailag átengedett, de nem bindolható érték (pl. `999.1.1.1`) esetén a `Bun.serve` kivétele kezeletlenül, nyersen a stderr-re kerül (forrásrészlettel), nem a pinón át. Kilépési kód 1, fail-closed. A hostnév nem titok, a kimenetben nincs env-érték (ellenőriztem). Ez a 8. találat esete, azzal együtt javítandó (folyamatszintű hibakezelő vagy `try` a `Bun.serve` körül, fix üzenettel).
+- **7. találat (teszt): zárva.** A `health-route.test.ts` most csak a szivárgó változók nevét assertálja (`toEqual([])`), így hiba esetén sem ír ki értéket.
+- **Env-üzenet (tester 2.):** a `DATABASE_URL` üzenete most `expected a postgres:// connection URL`, a redaktor már nem csonkítja. Rendben.
+- **Új kitettség:** nincs. A diff 4 fájl, +19/−10 sor. Új végpont, függőség, logmező vagy válaszmező nincs. A T9-ben az `api` konténernek `API_HOST=0.0.0.0` kell (port publikálása nélkül), és a `.env.example`-be (T3) is fel kell venni.
+- A 2. (T5-öt blokkoló), 3., 4., 5., 6. és 8. találat továbbra is nyitott, a fenti ütemezéssel.
+
 VERDICT: APPROVE
