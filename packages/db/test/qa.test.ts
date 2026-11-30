@@ -71,7 +71,9 @@ describe('createDb malformed URLs', () => {
     ['bad percent-encoding', `postgres://u:p%ZZ${secret}@h/db`],
     ['uppercase scheme', `POSTGRES://u:${secret}@h/db`],
     ['leading whitespace', ` postgres://u:${secret}@h/db`],
-  ])('%s: throws and never echoes the password or URL', (_n, url) => {
+    ['scheme only (no host)', 'postgres://'],
+    ['trailing newline', `postgres://u:${secret}@h/db\n`],
+  ])('%s: throws our message and never echoes the password or URL', (_n, url) => {
     let error: unknown;
     try {
       createDb(url);
@@ -79,15 +81,17 @@ describe('createDb malformed URLs', () => {
       error = e;
     }
     expect(error).toBeInstanceOf(Error);
+    // Fixed after the tester handoff: previously malformed URLs got postgres.js's own error.
+    expect((error as Error).message).toContain('Invalid database URL');
     const text = `${(error as Error).message}\n${(error as Error).stack ?? ''}`;
     expect(text).not.toContain(secret);
     expect(text).not.toContain('@h');
   });
 
   test('null / undefined / non-string input is rejected', () => {
-    expect(() => createDb(undefined as unknown as string)).toThrow();
-    expect(() => createDb(null as unknown as string)).toThrow();
-    expect(() => createDb(42 as unknown as string)).toThrow();
+    expect(() => createDb(undefined as unknown as string)).toThrow('Invalid database URL');
+    expect(() => createDb(null as unknown as string)).toThrow('Invalid database URL');
+    expect(() => createDb(42 as unknown as string)).toThrow('Invalid database URL');
   });
 
   test('close() is idempotent', async () => {

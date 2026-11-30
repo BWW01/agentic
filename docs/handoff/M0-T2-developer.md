@@ -119,3 +119,28 @@ Ez nem helyettesíti a valódi PG16-os ellenőrzést, az a T3-ban esedékes (Doc
 - Reviewer: különösen a „Saját döntések” és a „Nyitott kérdések” 1–5. pontja, valamint az, hogy a `schema.test.ts` oszloplistái tényleg a SPEC 4.1-et tükrözik-e.
 - T3 (`feat/db-bootstrap`, védett, emberi jóváhagyás): `bunx --bun drizzle-kit generate` a `packages/db`-ben, majd `migrate.ts` és `testing.ts`. A `drizzle.config.ts`-hez valószínűleg nem kell hozzányúlni.
 - T4/T6: a `createDb` és a `runnerHeartbeat`/`sessions` tábla már használható; a `/health` claudeAuth-sémája (T4) a `CLAUDE_AUTH_STATUSES`-ra építhet (plusz `unknown`).
+
+## Javítás a tester után
+A `docs/handoff/M0-T2-tester.md` két alacsony súlyú hibáját javítottam (`packages/db/src/client.ts`).
+
+1. **Üres host.** A `createDb('postgres://')` és a `postgres://u:pw@/db` eddig átment, majd a postgres.js a `PG*` env-re vagy a localhostra esett vissza. Most hibát dob.
+2. **Saját hibaüzenet minden elutasításnál.** Eddig a szintaktikailag hibás URL a postgres.js saját hibáját kapta. Most minden elutasítás ugyanazt a fix üzenetet adja: `Invalid database URL: expected postgres://[user[:password]@]host[:port]/database`. Az üzenet sosem tartalmazza a bemenetet. A parser hibáját szándékosan nem csatolom `cause`-ként, mert az idézheti az URL-t.
+
+Az ellenőrzést az új, exportált `assertDatabaseUrl(url)` végzi:
+- A bemenet csak string lehet, és csak a `postgres://`/`postgresql://` séma fogadható el.
+- Szóköz és vezérlőkarakter nem lehet benne. A WHATWG URL parser ezeket csendben levágná vagy eltávolítaná, ezért ez az ellenőrzés fogja meg a záró `\n`-t is.
+- Elutasítjuk, amit a `new URL()` nem tud feldolgozni, például a nem numerikus vagy tartományon kívüli portot, illetve a hibás IPv6-ot.
+- A host nem lehet üres.
+- A felhasználónévben, a jelszóban és az adatbázisnévben a `decodeURIComponent`-nek le kell futnia, mert a postgres.js is dekódolja ezeket.
+
+Tesztek:
+- A `client.test.ts` új esetei: 13 új elutasítandó URL, nem string bemenet, a `cause` hiánya és elfogadható URL-ek (`%40` a jelszóban, `?sslmode=`, IPv6, port nélküli host).
+- A tester `qa.test.ts`-ében a malformed-URL tesztek mostantól a saját üzenetünket is elvárják. Két új eset került bele: `postgres://` és záró `\n`.
+
+Eredmény: `bun test` 639 pass / 0 fail, a lint és a typecheck zöld. Slug-maximumhossz nem került be, mert az nyitott spec-kérdés.
+
+**Ismert korlát:**
+- A postgres.js többhostos URL-je (`postgres://u@h1:5432,h2:5432/db`) a WHATWG-parser miatt elutasításra kerül.
+- A host nélküli, unix socketes forma (`postgres://u@/db?host=/var/run/postgresql`) sem fogadható el.
+
+A SPEC egyiket sem kéri, a compose stack TCP-t használ.

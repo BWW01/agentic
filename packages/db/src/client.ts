@@ -21,19 +21,48 @@ export interface DbHandle {
 }
 
 const POSTGRES_URL = /^postgres(ql)?:\/\//;
+// Whitespace and control characters: the WHATWG URL parser silently strips or removes them,
+// so they would otherwise slip through validation (e.g. a trailing newline from a .env file).
+// eslint-disable-next-line no-control-regex -- matching control characters is the point here
+const WHITESPACE_OR_CONTROL = /[\s\u0000-\u001f\u007f]/;
+
+const INVALID_URL_MESSAGE =
+  'Invalid database URL: expected postgres://[user[:password]@]host[:port]/database';
+
+/**
+ * Validates a postgres.js connection URL up front, so that every rejection produces our own
+ * message (never the URL or its password; the parser's error is deliberately not attached as
+ * `cause`, because it may quote the input). Rejected:
+ * - non-strings, other schemes, whitespace or control characters;
+ * - anything the WHATWG URL parser rejects (e.g. a non-numeric port, a broken IPv6 host);
+ * - an empty host, which would make postgres.js fall back to the `PG*` env vars / localhost;
+ * - invalid percent-encoding in the user, password or database name (postgres.js decodes them).
+ */
+export function assertDatabaseUrl(url: unknown): asserts url is string {
+  if (typeof url !== 'string' || !POSTGRES_URL.test(url) || WHITESPACE_OR_CONTROL.test(url)) {
+    throw new Error(INVALID_URL_MESSAGE);
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+    decodeURIComponent(parsed.username);
+    decodeURIComponent(parsed.password);
+    decodeURIComponent(parsed.pathname);
+  } catch {
+    throw new Error(INVALID_URL_MESSAGE);
+  }
+  if (parsed.hostname === '') {
+    throw new Error(INVALID_URL_MESSAGE);
+  }
+}
 
 /**
  * Creates a Drizzle instance on a postgres.js pool. postgres.js opens connections lazily on the
  * first query, so neither importing this module nor calling `createDb` touches the network.
- *
- * The URL is validated up front: an empty value would make postgres.js silently fall back to
- * the `PG*` environment variables. The error message never contains the URL (it may hold a
- * password).
+ * The URL is validated first (see `assertDatabaseUrl`).
  */
 export function createDb(url: string, options: CreateDbOptions = {}): DbHandle {
-  if (!POSTGRES_URL.test(url)) {
-    throw new Error('Invalid database URL: expected a postgres:// or postgresql:// URL');
-  }
+  assertDatabaseUrl(url);
   const client = postgres(url, { max: options.max ?? 10 });
   const db = drizzle({ client, schema });
   return {

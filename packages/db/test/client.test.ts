@@ -36,6 +36,21 @@ describe('createDb', () => {
     ['mysql URL', 'mysql://user:pw@localhost/db'],
     ['bare host', 'localhost:5432/db'],
     ['scheme not at the start', ' postgres://user:pw@localhost/db'],
+    // Regressions from the T2 tester handoff: these used to pass our check and then either fell
+    // back to the PG* env vars (empty host) or failed inside postgres.js with its own message.
+    ['scheme only (no host)', 'postgres://'],
+    ['empty host after credentials', 'postgres://user:pw@/db'],
+    ['empty host with port', 'postgresql://user:pw@:5432/db'],
+    ['non-numeric port', 'postgres://user:pw@localhost:notaport/db'],
+    ['port out of range', 'postgres://user:pw@localhost:99999/db'],
+    ['unterminated IPv6 host', 'postgres://user:pw@[::1/db'],
+    ['bad percent-encoding in password', 'postgres://user:p%ZZw@localhost/db'],
+    ['bad percent-encoding in user', 'postgres://us%E0er:pw@localhost/db'],
+    ['bad percent-encoding in database', 'postgres://user:pw@localhost/d%ZZb'],
+    ['trailing newline', 'postgres://user:pw@localhost/db\n'],
+    ['trailing space', 'postgres://user:pw@localhost/db '],
+    ['tab inside', 'postgres://user:pw@local\thost/db'],
+    ['NUL inside', 'postgres://user:pw@localhost/d\u0000b'],
   ])('rejects %s without echoing the URL', (_name, url) => {
     let error: unknown;
     try {
@@ -44,13 +59,36 @@ describe('createDb', () => {
       error = e;
     }
     expect(error).toBeInstanceOf(Error);
-    const message = (error as Error).message;
-    expect(message).toContain('Invalid database URL');
-    if (url !== '') expect(message).not.toContain(url.trim());
-    expect(message).not.toContain('pw');
+    // A fixed message for every rejection: nothing from the input can be echoed.
+    expect((error as Error).message).toBe(
+      'Invalid database URL: expected postgres://[user[:password]@]host[:port]/database',
+    );
   });
 
-  test.each(['postgres://u@localhost/db', 'postgresql://u@localhost/db'])('accepts %s', (url) => {
+  test('rejects non-string input with the same message', () => {
+    for (const value of [undefined, null, 42, {}]) {
+      expect(() => createDb(value as unknown as string)).toThrow('Invalid database URL');
+    }
+  });
+
+  test('does not attach the parser error as cause (it may quote the URL)', () => {
+    let error: unknown;
+    try {
+      createDb('postgres://user:S3cr3t@localhost:notaport/db');
+    } catch (e) {
+      error = e;
+    }
+    expect((error as Error).cause).toBeUndefined();
+    expect(String((error as Error).stack)).not.toContain('S3cr3t');
+  });
+
+  test.each([
+    'postgres://u@localhost/db',
+    'postgresql://u@localhost/db',
+    'postgres://u:p%40ss@db.example:5432/agent_studio?sslmode=require',
+    'postgres://u@[::1]:5432/db',
+    'postgres://localhost',
+  ])('accepts %s', (url) => {
     const handle = createDb(url);
     expect(typeof handle.close).toBe('function');
     return handle.close(0);
