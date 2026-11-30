@@ -5,15 +5,17 @@ import { DEFAULT_API_PORT, parseApiEnv } from '../src/env.ts';
 const DB_URL = 'postgres://app:synthetic-pw-000@localhost:5432/agent_studio';
 
 describe('parseApiEnv', () => {
-  test('accepts a valid DATABASE_URL and defaults API_PORT to 3001', () => {
+  test('accepts a valid DATABASE_URL; API_PORT defaults to 3001, API_HOST to loopback', () => {
     const result = parseApiEnv({ DATABASE_URL: DB_URL });
-    expect(result).toEqual({ success: true, env: { DATABASE_URL: DB_URL, API_PORT: 3001 } });
+    const env = { DATABASE_URL: DB_URL, API_PORT: 3001, API_HOST: '127.0.0.1' };
+    expect(result).toEqual({ success: true, env });
     expect(DEFAULT_API_PORT).toBe(3001);
   });
 
   test('parses API_PORT and ignores unrelated variables', () => {
-    const result = parseApiEnv({ DATABASE_URL: DB_URL, API_PORT: '8081', SESSION_SECRET: 'x' });
-    expect(result).toEqual({ success: true, env: { DATABASE_URL: DB_URL, API_PORT: 8081 } });
+    const host = { DATABASE_URL: DB_URL, API_HOST: '0.0.0.0' };
+    const result = parseApiEnv({ ...host, API_PORT: '8081', SESSION_SECRET: 'x' });
+    expect(result).toEqual({ success: true, env: { ...host, API_PORT: 8081 } });
   });
 
   test('a missing DATABASE_URL is reported by name', () => {
@@ -34,6 +36,7 @@ describe('parseApiEnv', () => {
     ['API_PORT', { DATABASE_URL: DB_URL, API_PORT: '65536' }],
     ['API_PORT', { DATABASE_URL: DB_URL, API_PORT: '' }],
     ['API_PORT', { DATABASE_URL: DB_URL, API_PORT: '30 01' }],
+    ['API_HOST', { DATABASE_URL: DB_URL, API_HOST: 'http://synthetic-pw-000/' }],
   ])('rejects an invalid %s without echoing any value', (variable, source) => {
     const result = parseApiEnv(source);
     expect(result.success).toBe(false);

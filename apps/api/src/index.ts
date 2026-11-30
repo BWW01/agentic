@@ -12,6 +12,7 @@ function start(env: ApiEnv): void {
   const { db, close } = createDb(env.DATABASE_URL);
   const app = createApp({ healthRepository: createDrizzleHealthRepository(db), logger: log });
   const server = Bun.serve({
+    hostname: env.API_HOST,
     port: env.API_PORT,
     // Never Bun's development error page (it shows stack traces).
     development: false,

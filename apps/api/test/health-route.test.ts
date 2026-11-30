@@ -105,11 +105,11 @@ describe('GET /health', () => {
     expect(text).not.toContain('example.invalid');
     expect(text).not.toContain('Synthetic Org');
     expect(text).not.toContain('/home/');
-    // No env value can be in the body: only fixed texts, ISO times and whitelisted fields.
-    for (const [name, value] of Object.entries(process.env)) {
-      if (name === '_' || value === undefined || value.length < 12) continue;
-      expect(text).not.toContain(value);
-    }
+    // No env value can be in the body. Only names are asserted: a failure never prints a value.
+    const long = Object.entries(process.env).filter(
+      ([n, v]) => n !== '_' && (v?.length ?? 0) >= 12,
+    );
+    expect(long.filter(([, v]) => text.includes(v ?? '')).map(([n]) => n)).toEqual([]);
   });
 
   test('HEAD /health answers with the status and no body', async () => {

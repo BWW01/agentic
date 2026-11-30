@@ -16,7 +16,7 @@ export const apiEnvSchema = z.object({
         return false;
       }
     },
-    { message: 'expected postgres://[user[:password]@]host[:port]/database' },
+    { message: 'expected a postgres:// connection URL' },
   ),
   API_PORT: z
     .string()
@@ -25,6 +25,11 @@ export const apiEnvSchema = z.object({
     .refine((port) => port >= 1 && port <= 65535, PORT_MESSAGE)
     .optional()
     .transform((port) => port ?? DEFAULT_API_PORT),
+  // Loopback by default (SPEC 5.7); only the container (T9) listens on 0.0.0.0.
+  API_HOST: z
+    .string()
+    .regex(/^[A-Za-z0-9.:-]{1,253}$/, 'expected a host name or IP address')
+    .default('127.0.0.1'),
 });
 
 export type ApiEnv = z.infer<typeof apiEnvSchema>;
