@@ -34,15 +34,16 @@ Ha bármelyik nem teljesül, NE merge-elj: írd meg a handoffot `BLOCKED` státu
    ```
 5. A merge után futtasd újra a teszteket a `main`-en. Ha pirosak (nem várt eset), azonnal: `git revert -m 1 HEAD --no-edit`, és állj meg `BLOCKED` státusszal.
 6. Sikeres merge után töröld a branchet: `git branch -d <branch>`.
+7. Pushold a `main`-t: `git push origin main` (force nélkül). Csak a `main` megy fel, a feature branchek helyben maradnak. Ha a push elutasítva (pl. non-fast-forward), ne pullolj és ne rebase-elj: állj meg `BLOCKED` státusszal, és szólj az embernek.
 
 ## Kimenet
 Handoff: `docs/handoff/<feladat>-integrator.md`
-- Státusz: `MERGED` (merge commit hash-sel) / `BLOCKED` (ok) / `CONFLICT` (fájlok)
+- Státusz: `MERGED` (merge commit hash-sel, és hogy a push sikerült-e) / `BLOCKED` (ok) / `CONFLICT` (fájlok)
 - Mit csináltál, lépésenként, röviden.
 - Frissítsd a `PROGRESS.md`-t (Kész szekció: feladat + merge commit hash).
 
 ## Tiltások
 - Soha: `git push --force`, `git reset --hard main`, `git rebase` a main-en, history-átírás, `--no-verify`.
-- Ne pusholj, hacsak az ember kifejezetten nem kérte ebben a projektben.
+- Csak a `main`-t pushold, és csak a 2.7. lépésben (emberi döntés, 2026-11-30). Feature branchet ne pusholj.
 - Ne módosíts kódot, és ne oldj fel konfliktust: ez a developer dolga.
 - Ne merge-elj részlegesen jóváhagyott vagy nem tiszta állapotot.

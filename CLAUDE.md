@@ -20,7 +20,7 @@ Ez a fájl minden agentre vonatkozik. A teljes specifikáció: `SPEC.md` (ez az 
 
 ## Munkaszabályok
 - Egy feladat = egy branch (`feat/<rövid-név>`) = egy kis, áttekinthető változás. Main-re soha ne commitolj közvetlenül.
-- Merge-et a `main`-be **kizárólag az `integrator` agent** végez, és csak akkor, ha a reviewer (és ha érintett, a security-reviewer) `APPROVE`-ot adott, a tesztek pedig zöldek. A többi agent nem merge-el és nem pusholhat. Force push és history-átírás senkinek nem megengedett.
+- Merge-et a `main`-be **kizárólag az `integrator` agent** végez, és csak akkor, ha a reviewer (és ha érintett, a security-reviewer) `APPROVE`-ot adott, a tesztek pedig zöldek. Remote: `origin` (GitHub). Pusht is **kizárólag az integrator** végez, és csak a `main`-t, sikeres merge és zöld tesztek után; a feature branchek helyben maradnak. A többi agent nem merge-el és nem pusholhat. Force push és history-átírás senkinek nem megengedett.
 - Védett fájlok (`.env*`, `**/migrations/**`, `.github/workflows/**`, `docker-compose*.yml`, `Caddyfile`) változásánál az integrator nem merge-el automatikusan: megáll és szól az embernek.
 - A spectől eltérni csak indokolt esetben szabad, és akkor ADR-t kell írni a `docs/decisions/NNNN-cim.md` alá (Kontextus / Döntés / Következmények).
 - Ha valami nem egyértelmű, ne találgass: írd a kérdést a handoff fájl "Nyitott kérdések" részébe, vagy kérdezd meg az embert.
