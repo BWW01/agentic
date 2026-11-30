@@ -8,6 +8,7 @@
   ],
   "scripts": {
     "dev": "bun --filter @agent-studio/api dev",
+    "runner": "bun --filter @agent-studio/runner start",
     "test": "bun test",
     "lint": "bunx --bun eslint . && bunx --bun prettier --check .",
     "format": "bunx --bun prettier --write .",

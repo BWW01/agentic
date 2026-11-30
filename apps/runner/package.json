@@ -1,0 +1,16 @@
+{
+  "name": "@agent-studio/runner",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "bun --env-file=../../.env src/index.ts",
+    "typecheck": "bunx --bun tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@agent-studio/db": "workspace:*",
+    "@agent-studio/shared": "workspace:*",
+    "drizzle-orm": "^0.45.4",
+    "zod": "^4.6.7"
+  }
+}
