@@ -31,12 +31,9 @@ describe('isSensitiveKey edge cases', () => {
     },
   );
 
-  test.each(['', 'hash_value', 'key_id', 'secret.name', 'cookie_name'])(
-    '"%s" is not sensitive',
-    (key) => {
-      expect(isSensitiveKey(key)).toBe(false);
-    },
-  );
+  test.each(['', 'hash_value', 'key_id'])('"%s" is not sensitive', (key) => {
+    expect(isSensitiveKey(key)).toBe(false);
+  });
 
   test('accented keys do not throw and are not sensitive', () => {
     expect(isSensitiveKey('jelszó')).toBe(false);

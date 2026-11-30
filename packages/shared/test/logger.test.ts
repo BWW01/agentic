@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from 'bun:test';
-import { createLogger, redactLogLine } from '../src/logger.ts';
+import { createLogger, redactLogArgs, redactLogLine } from '../src/logger.ts';
 import { isSensitiveKey, REDACTED, redactValue } from '../src/redact.ts';
 
 /** Collects log lines in memory; pino writes synchronously to a plain `write` stream. */
@@ -33,12 +33,9 @@ describe('isSensitiveKey', () => {
     expect(isSensitiveKey(key)).toBe(true);
   });
 
-  test.each(['msg', 'level', 'runId', 'keyboard', 'secretary', 'user'])(
-    '%s is not sensitive',
-    (key) => {
-      expect(isSensitiveKey(key)).toBe(false);
-    },
-  );
+  test.each(['msg', 'level', 'runId', 'keyboard', 'user'])('%s is not sensitive', (key) => {
+    expect(isSensitiveKey(key)).toBe(false);
+  });
 });
 
 describe('redactValue', () => {
@@ -185,5 +182,74 @@ describe('createLogger', () => {
         'info',
       );
     });
+  });
+});
+
+describe('format arguments (%j / %o) are redacted before formatting', () => {
+  function logged(fn: (log: ReturnType<typeof createLogger>) => void): {
+    raw: string;
+    msg: unknown;
+  } {
+    const mem = memoryStream();
+    fn(createLogger('test-service', { level: 'info', destination: mem.stream }));
+    return { raw: mem.lines.join(''), msg: mem.records()[0]?.msg };
+  }
+
+  test("log.info('cfg %j', { password }) does not leak the password", () => {
+    const { raw, msg } = logged((log) => log.info('cfg %j', { password: SECRET }));
+    expect(raw).not.toContain(SECRET);
+    expect(msg).toBe(`cfg {"password":"${REDACTED}"}`);
+  });
+
+  test('%o, %O, a merge object, a child logger and nested arrays', () => {
+    const { raw, msg } = logged((log) =>
+      log
+        .child({ c: 1 })
+        .info({ runId: 'r1' }, '%o %O', { apiKey: SECRET, ok: 1 }, [{ secretValue: SECRET }]),
+    );
+    expect(raw).not.toContain(SECRET);
+    expect(msg).toBe(`{"apiKey":"${REDACTED}","ok":1} [{"secretValue":"${REDACTED}"}]`);
+  });
+
+  test('errors, toJSON and circular objects fail closed', () => {
+    const err = Object.assign(new Error('boom'), { apiKey: SECRET });
+    const circular: Record<string, unknown> = { password: SECRET };
+    circular.self = circular;
+    const { raw, msg } = logged((log) =>
+      log.error('%j %j %j', err, { toJSON: () => ({ token: SECRET }) }, circular),
+    );
+    expect(raw).not.toContain(SECRET);
+    expect(msg).toBe(`{"apiKey":"${REDACTED}"} {"token":"${REDACTED}"} '${REDACTED}'`);
+  });
+
+  test('%s keeps the text form of an error (content-redacted in msg)', () => {
+    const { msg } = logged((log) => log.error('failed: %s', new Error('boom')));
+    expect(msg).toBe('failed: Error: boom');
+  });
+});
+
+describe('redactLogArgs', () => {
+  const obj = { password: SECRET };
+  const red = { password: REDACTED };
+
+  test('leaves calls without format arguments as they are', () => {
+    expect(redactLogArgs(['plain'])).toEqual(['plain']);
+    expect(redactLogArgs([obj, 'msg'])).toEqual([obj, 'msg']);
+  });
+
+  test('an object in the message position is redacted too', () => {
+    expect(redactLogArgs([{ m: 1 }, obj])).toEqual([{ m: 1 }, red]);
+    expect(redactLogArgs([undefined, obj])).toEqual([undefined, red]);
+  });
+
+  test.each([
+    ['%s %j', [obj, obj], [obj, red]],
+    ['%j %s', [obj, obj], [red, obj]],
+    ['%% %d %j', [obj, obj], [obj, red]],
+    ['%x %j', [obj, obj], [red, red]],
+    ['no placeholder', [obj], [red]],
+  ])('%j: only %s/%d/%i/%f arguments keep their object', (format, params, expected) => {
+    expect(redactLogArgs([format, ...params])).toEqual([format, ...expected]);
+    expect(redactLogArgs([{ m: 1 }, format, ...params])).toEqual([{ m: 1 }, format, ...expected]);
   });
 });

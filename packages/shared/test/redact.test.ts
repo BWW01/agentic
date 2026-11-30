@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import {
+  isKeyCached,
   isSensitiveKey,
   MAX_REDACT_DEPTH,
   isUrlKey,
@@ -89,6 +90,29 @@ describe('isSensitiveKey', () => {
     'credential',
     'credentials',
     'awsCredentials',
+    // derived names: trailing digits / punctuation, encoding qualifiers, strong words inside
+    'Password2',
+    'password1',
+    'passwordConfirm',
+    'password_confirmation',
+    'newPasswordRepeat',
+    'user[password]',
+    "headers['set-cookie']",
+    'password:',
+    'API_KEY:',
+    'apiKey1',
+    'access_token_2',
+    'secretValue',
+    'secret_value',
+    'privateKeyPem',
+    'master_key_b64',
+    'signingKeyHex',
+    'session_token_raw',
+    'apiKeyEncrypted',
+    'api_key_ciphertext',
+    'Cookie2',
+    'db_pass1',
+    'dbPass:',
   ])('%j is sensitive', (key) => {
     expect(isSensitiveKey(key)).toBe(true);
   });
@@ -99,17 +123,13 @@ describe('isSensitiveKey', () => {
     'keyId',
     'key_id',
     'keys_count',
-    'secretary',
-    'secretName',
     'hashAlgorithm',
     'hash_value',
-    'passwordLength',
     'tokenType',
     'token_count',
     'authMode',
     'auth_mode',
     'authMethod',
-    'cookieName',
     // session ids are opaque identifiers, not the session token itself (SPEC 4.x)
     'sessionId',
     'sdk_session_id',
@@ -140,6 +160,27 @@ describe('isSensitiveKey', () => {
     expect(isSensitiveKey('monkey')).toBe(true);
     expect(isSensitiveKey('hockey')).toBe(true);
   });
+
+  test.each([
+    'passwordPolicy',
+    'passwordLength',
+    'secretary',
+    'secretaryName',
+    'secretName',
+    'cookieName',
+    'cookieConsent',
+    'authorizationStatus',
+  ])('strong words match anywhere in the key: %j is over-redacted on purpose', (key) => {
+    // Decision (T1c): `password`, `secret`, `cookie`, … inside a key are always redacted.
+    expect(isSensitiveKey(key)).toBe(true);
+  });
+
+  test.each(['sha256', 'md5', 'x509', 'hex', 'raw', 'bytes', 'keyboard2', 'tokenType1'])(
+    'stripping digits / qualifiers does not make %j sensitive',
+    (key) => {
+      expect(isSensitiveKey(key)).toBe(false);
+    },
+  );
 });
 
 describe('isUrlKey', () => {
@@ -152,6 +193,10 @@ describe('isUrlKey', () => {
 
   test.each(['urls', 'curl_version', 'dsnCount', 'host'])('%j is not a URL key', (key) => {
     expect(isUrlKey(key)).toBe(false);
+  });
+
+  test('a numbered URL key is still a URL key', () => {
+    expect(isUrlKey('DATABASE_URL_2')).toBe(true);
   });
 });
 
@@ -219,9 +264,21 @@ describe('redactString (content based)', () => {
     expect(redactString(input)).toBe(expected);
   });
 
-  test('leaves look-alikes unchanged', () => {
+  test.each([
+    [`Bearer%20${ANT_KEY}`, `Bearer%20${REDACTED}`],
+    [`key%3D${ANT_KEY}`, `key%3D${REDACTED}`],
+    [`Bearer${ANT_KEY}`, `Bearer${REDACTED}`],
+    [`{"out":"line\\n${ANT_KEY}"}`, `{"out":"line\\n${REDACTED}"}`],
+  ])('the key is redacted whatever precedes it: %s', (input, expected) => {
+    expect(redactString(input)).toBe(expected);
+  });
+
+  test('no lookbehind: a word containing the prefix is over-redacted on purpose', () => {
+    expect(redactString('task-ant-colony')).toBe(`ta${REDACTED}`);
+  });
+
+  test('leaves a bare prefix unchanged', () => {
     expect(redactString('sk-ant- alone')).toBe('sk-ant- alone');
-    expect(redactString('task-ant-colony')).toBe('task-ant-colony');
   });
 
   test('is idempotent', () => {
@@ -250,6 +307,12 @@ describe('redactUrl (URL/DSN keys)', () => {
       `host=db port=5432 user=app password=${REDACTED} dbname=x`,
     );
     expect(redactUrl(`Server=db;Uid=app;Pwd=${PW};`)).toBe(`Server=db;Uid=app;Pwd=${REDACTED};`);
+  });
+
+  test('derived parameter names are redacted too', () => {
+    expect(redactUrl(`?password2=${PW}&user[password]=${PW}&page=2`)).toBe(
+      `?password2=${REDACTED}&user[password]=${REDACTED}&page=2`,
+    );
   });
 
   test('leaves harmless URLs unchanged', () => {
@@ -382,6 +445,41 @@ describe('redactValue', () => {
     const date = new Date(0);
     expect(redactValue(date)).toBe(date);
     expect(redactValue(7)).toBe(7);
+  });
+
+  test('value-dependent exceptions survive the derived-name rules', () => {
+    const out = redactValue({
+      input_tokens: 5,
+      inputTokens2: 3,
+      passwordTokens: 4,
+      cookie_tokens: 1,
+      commitHash: 'abc1234',
+      commit_hash_2: 'abc1234',
+      secretCommitHash: 'abc1234',
+    });
+    expect(out).toEqual({
+      input_tokens: 5,
+      inputTokens2: 3,
+      passwordTokens: REDACTED,
+      cookie_tokens: REDACTED,
+      commitHash: 'abc1234',
+      commit_hash_2: 'abc1234',
+      secretCommitHash: REDACTED,
+    });
+  });
+
+  test('keys longer than 256 characters are classified but never cached', () => {
+    const long = `${'x'.repeat(251)}_${'k'.repeat(10)}_password`;
+    const longPlain = `field_${'y'.repeat(300)}`;
+    const edge = 'z'.repeat(256);
+    expect(redactValue({ [long]: SECRET, [longPlain]: 'v', [edge]: 'v' })).toEqual({
+      [long]: REDACTED,
+      [longPlain]: 'v',
+      [edge]: 'v',
+    });
+    expect(isKeyCached(long)).toBe(false);
+    expect(isKeyCached(longPlain)).toBe(false);
+    expect(isKeyCached(edge)).toBe(true);
   });
 
   test('handles many distinct keys (key cache eviction) consistently', () => {
