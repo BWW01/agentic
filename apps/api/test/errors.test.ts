@@ -6,6 +6,7 @@ import { createApp } from '../src/app.ts';
 import {
   INTERNAL_MESSAGE,
   NOT_FOUND_MESSAGE,
+  parseJsonBody,
   VALIDATION_MESSAGE,
 } from '../src/middleware/error.ts';
 import { fakeHealthRepository, memoryLogger } from './helpers.ts';
@@ -28,10 +29,8 @@ function appWithThrowingRoutes() {
     throw SECRET;
   });
   app.post('/validate', async (c) => {
-    const body = z
-      .object({ name: z.string().min(1), tags: z.array(z.string()) })
-      .parse(await c.req.json());
-    return c.json(body);
+    const schema = z.object({ name: z.string().min(1), tags: z.array(z.string()) });
+    return c.json(await parseJsonBody(c, schema));
   });
   app.get('/http-exception', () => {
     throw new HTTPException(403, { message: SECRET });
@@ -99,7 +98,7 @@ describe('error handling (SPEC 6. error format)', () => {
     expect(mem.records()[0]).toMatchObject({ msg: 'unhandled error' });
   });
 
-  test('a Zod error is 400 VALIDATION_ERROR with issue details (no input values)', async () => {
+  test('a request validation error is 400 VALIDATION_ERROR with issue details (no input values)', async () => {
     const { app, mem } = appWithThrowingRoutes();
     const res = await app.request('/validate', {
       method: 'POST',
@@ -124,14 +123,15 @@ describe('error handling (SPEC 6. error format)', () => {
     expect(mem.lines).toHaveLength(0);
   });
 
-  // Not mapped in T4 (no route throws one yet); T5 decides the codes for 401/403/429.
-  test('a Hono HTTPException is handled as an unhandled error (500 INTERNAL)', async () => {
-    const { app } = appWithThrowingRoutes();
+  // T5a: mapped by its status (the full table is in hardening.test.ts).
+  test('a Hono HTTPException keeps its 4xx status, without its message and without a log', async () => {
+    const { app, mem } = appWithThrowingRoutes();
     const res = await app.request('/http-exception');
-    expect(res.status).toBe(500);
+    expect(res.status).toBe(403);
     const { text, body } = await errorBody(res);
-    expect(body.error.code).toBe('INTERNAL');
+    expect(body.error.code).toBe('FORBIDDEN');
     expect(text).not.toContain(SECRET);
+    expect(mem.lines).toHaveLength(0);
   });
 
   test('sensitive query parameters in a logged URL are redacted', async () => {

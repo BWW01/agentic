@@ -1,11 +1,13 @@
-import type { ErrorHandler, MiddlewareHandler, NotFoundHandler } from 'hono';
-import { z } from 'zod';
+import type { Context, ErrorHandler, MiddlewareHandler, NotFoundHandler } from 'hono';
+import { HTTPException } from 'hono/http-exception';
+import type { z } from 'zod';
 import { apiError } from '@agent-studio/shared';
 import type { Logger } from '@agent-studio/shared';
 
 export const INTERNAL_MESSAGE = 'Belső szerverhiba';
 export const NOT_FOUND_MESSAGE = 'A kért útvonal nem található';
 export const VALIDATION_MESSAGE = 'Érvénytelen bemenet';
+export const INVALID_JSON_MESSAGE = 'A kérés törzse nem érvényes JSON';
 
 /** A Zod issue as returned in `details`: never the input value, only where and what. */
 export interface ValidationIssue {
@@ -43,19 +45,85 @@ export const normalizeThrown: MiddlewareHandler = async (_c, next) => {
   }
 };
 
+/** A rejected request: 400 `VALIDATION_ERROR`. Thrown only by request parsing helpers. */
+export class RequestValidationError extends Error {
+  readonly details: ValidationIssue[] | undefined;
+
+  constructor(message: string, details?: ValidationIssue[]) {
+    super(message);
+    this.name = 'RequestValidationError';
+    this.details = details;
+  }
+}
+
+/**
+ * Reads and validates a JSON request body. Routes must use this instead of `c.req.json()`:
+ * - malformed JSON is a {@link RequestValidationError} without the parser text, which quotes
+ *   the body (`Unexpected identifier "…"`) and must reach neither the response nor the log;
+ * - a schema failure is a {@link RequestValidationError} with the issues in `details`.
+ * Only these give 400: a `ZodError` from any other `.parse()` is an internal error (500).
+ */
+export async function parseJsonBody<S extends z.ZodType>(
+  c: Context,
+  schema: S,
+): Promise<z.output<S>> {
+  let body: unknown;
+  try {
+    body = await c.req.json();
+  } catch (err) {
+    if (!(err instanceof SyntaxError)) throw err;
+    // The parser error is deliberately dropped (not even as `cause`): its text quotes the body.
+    throw new RequestValidationError(INVALID_JSON_MESSAGE);
+  }
+  const parsed = schema.safeParse(body);
+  if (!parsed.success) {
+    throw new RequestValidationError(VALIDATION_MESSAGE, validationDetails(parsed.error));
+  }
+  return parsed.data;
+}
+
+export interface ClientError {
+  code: string;
+  message: string;
+}
+
+const CLIENT_ERRORS: ReadonlyMap<number, ClientError> = new Map([
+  [400, { code: 'VALIDATION_ERROR', message: VALIDATION_MESSAGE }],
+  [401, { code: 'UNAUTHENTICATED', message: 'Bejelentkezés szükséges' }],
+  [403, { code: 'FORBIDDEN', message: 'A művelet nem engedélyezett' }],
+  [404, { code: 'NOT_FOUND', message: 'A kért erőforrás nem található' }],
+  [413, { code: 'PAYLOAD_TOO_LARGE', message: 'A kérés törzse túl nagy' }],
+  [429, { code: 'RATE_LIMITED', message: 'Túl sok kérés, próbáld újra később' }],
+]);
+const OTHER_CLIENT_ERROR: ClientError = { code: 'BAD_REQUEST', message: 'Hibás kérés' };
+
+/** SPEC 6. code and fixed message for a 4xx status (never the exception's own text). */
+export function clientErrorFor(status: number): ClientError {
+  return CLIENT_ERRORS.get(status) ?? OTHER_CLIENT_ERROR;
+}
+
 /**
  * SPEC 6. error format for everything that reaches `onError`:
- * - Zod error: 400 `VALIDATION_ERROR` with the issues in `details`;
- * - anything else (including Hono's `HTTPException`): 500 `INTERNAL`, logged, with no stack
- *   trace or error text in the response.
+ * - {@link RequestValidationError}: 400 `VALIDATION_ERROR` (with `details` for schema issues);
+ * - Hono `HTTPException` with a 4xx status (`csrf` 403, `bodyLimit` 413, …): that status with
+ *   the code of {@link clientErrorFor}; its message and response are not used, nothing is logged
+ *   (a client must not be able to fill the error log);
+ * - anything else, including an internal `ZodError` and a 5xx `HTTPException`: 500 `INTERNAL`,
+ *   logged, with no stack trace, error text or details in the response.
  */
 export function createErrorHandler(logger: Logger): ErrorHandler {
   return (err, c) => {
-    if (err instanceof z.core.$ZodError) {
-      return c.json(apiError('VALIDATION_ERROR', VALIDATION_MESSAGE, validationDetails(err)), 400);
+    if (err instanceof RequestValidationError) {
+      return c.json(apiError('VALIDATION_ERROR', err.message, err.details), 400);
     }
-    // The URL goes in the `url` field (URL redaction); headers are not logged.
-    logger.error({ err, method: c.req.method, url: c.req.url }, 'unhandled error');
+    if (err instanceof HTTPException && err.status >= 400 && err.status < 500) {
+      const { code, message } = clientErrorFor(err.status);
+      return c.json(apiError(code, message), err.status);
+    }
+    // A SyntaxError text quotes its input (e.g. a body read with `c.req.json()` directly):
+    // only its type is logged. The URL goes in the `url` field (URL redaction); no headers.
+    const logged = err instanceof SyntaxError ? { type: err.name } : err;
+    logger.error({ err: logged, method: c.req.method, url: c.req.url }, 'unhandled error');
     return c.json(apiError('INTERNAL', INTERNAL_MESSAGE), 500);
   };
 }

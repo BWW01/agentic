@@ -55,12 +55,15 @@ describe('GET /health edge cases (QA)', () => {
     expect(body.checks.runner.ageSeconds).toBe(0);
   });
 
-  test('malformed JSON thrown by a body parser never leaks the parser text (currently 500, see handoff)', async () => {
+  // A route reading the body with `c.req.json()` instead of `parseJsonBody` (see
+  // hardening.test.ts for the 400 path): still no parser text in the response or the log.
+  test('malformed JSON read with c.req.json() never leaks the parser text', async () => {
     const mem = memoryLogger();
     const app = createApp({ healthRepository: fakeHealthRepository({}), logger: mem.logger });
     app.post('/probe', async (c) => c.json(await c.req.json()));
-    const res = await app.request('/probe', { method: 'POST', body: '{bad' });
-    expect(res.status).toBeGreaterThanOrEqual(400);
+    const res = await app.request('/probe', { method: 'POST', body: '{badFakeToken' });
+    expect(res.status).toBe(500);
     expect(await res.text()).not.toContain('JSON');
+    expect(mem.lines.join('')).not.toContain('badFakeToken');
   });
 });

@@ -2,11 +2,14 @@ import { createDb } from '@agent-studio/db';
 import { apiError, createLogger } from '@agent-studio/shared';
 import { createApp } from './app.ts';
 import { parseApiEnv } from './env.ts';
+import { installFatalHandlers } from './fatal.ts';
 import type { ApiEnv } from './env.ts';
 import { createDrizzleHealthRepository } from './health/repository.ts';
 import { INTERNAL_MESSAGE } from './middleware/error.ts';
 
 const log = createLogger('api');
+// First, so even a start-up failure (e.g. an unbindable `API_HOST`) goes through pino.
+installFatalHandlers(log);
 
 function start(env: ApiEnv): void {
   const { db, close } = createDb(env.DATABASE_URL);
