@@ -9,10 +9,10 @@ M0 – Váz (tervezve: `docs/plan/M0.md`, 9 feladat T1–T9; megvalósítás fol
 - M0-T1 Monorepo váz (`feat/monorepo-scaffold`): merge-elve, merge commit: 57ed9e8
 
 ## Folyamatban
-- (nincs)
+- M0-T1b Logger redakció megerősítése (`feat/logger-redaction-hardening`)
 
 ## Következő feladat
-- T2 `feat/db-schema`
+- T2 `feat/db-schema` (a T1b után)
 
 ## Blokkolók / nyitott kérdések
 - Az emberi döntések megszülettek (2026-11-30, lásd `docs/plan/M0.md` vége).
