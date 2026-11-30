@@ -17,7 +17,7 @@ Ha bármelyik nem teljesül, NE merge-elj: írd meg a handoffot `BLOCKED` státu
 4. A diff nem érint védett fájlt: `git diff --name-only main...HEAD` nem tartalmaz `.env*`, `migrations/`, `.github/workflows/`, `docker-compose*.yml` vagy `Caddyfile` útvonalat.
 5. A diff kisebb, mint 1500 sor; a generált lockfile és a `docs/` (terv, ADR-ek, handoffok) nem számít bele (`git diff --shortstat main...HEAD -- . ':!bun.lock' ':!docs/'`).
 6. A munkakönyvtár tiszta (`git status --porcelain` üres).
-7. A remote `main` nem járt előrébb, és nincs elmaradt push: `git fetch origin`, majd `git merge-base --is-ancestor origin/main main` sikeres. Ha nem, állj meg `BLOCKED` státusszal, és szólj az embernek.
+7. A remote `main` nem járt a helyi elé: `git fetch origin` sikeres, majd `git merge-base --is-ancestor origin/main main` sikeres. Ha bármelyik nem, állj meg `BLOCKED` státusszal, és szólj az embernek. (Ha a helyi `main` előrébb jár egy korábbi sikertelen push miatt, az rendben van: a 2.7. lépés fast-forwardként felviszi.)
 
 ## 2. Integráció
 1. `git checkout <branch>`, majd `git rebase main`.
@@ -40,9 +40,9 @@ Ha bármelyik nem teljesül, NE merge-elj: írd meg a handoffot `BLOCKED` státu
 ## Kimenet
 Handoff: `docs/handoff/<feladat>-integrator.md`
 - Státusz: `MERGED` (merge commit hash-sel, a push sikeres) / `BLOCKED` (ok; sikertelen push esetén is) / `CONFLICT` (fájlok)
-- A handoff a merge előtt kerül a branchre, ezért a merge hash-t és a push eredményét a záró riportodban add meg; a `PROGRESS.md`-be a következő feladat branche vezeti át.
 - Mit csináltál, lépésenként, röviden.
-- Frissítsd a `PROGRESS.md`-t (Kész szekció: feladat + merge commit hash).
+- Frissítsd a `PROGRESS.md`-t (Kész szekció: a feladat, merge commit hash nélkül).
+- A handoff és a `PROGRESS.md` a merge előtt kerül a branchre, ezért a merge hash-t és a push eredményét a záró riportodban add meg; a hash-t a `PROGRESS.md`-be a következő feladat branche vezeti át.
 
 ## Tiltások
 - Soha: `git push --force`, `git reset --hard main`, `git rebase` a main-en, history-átírás, `--no-verify`.

@@ -34,3 +34,18 @@ Nincs.
 Az integrator merge-elheti a `feat/push-policy` branchet (nincs védett fájl a diffben, a diff 8 sor). Ez az első integráció, amelyben a 7. lépés (push) már érvényes, ha a merge az új szabályok szerint történik. Az 1–3. javaslat egy rövid utókövetési commitban, akár a következő feladat branchén is javítható.
 
 VERDICT: APPROVE
+
+## Újraellenőrzés (4699a81)
+
+Ellenőrizve: `git show 4699a81 -- .claude/agents/integrator.md`. Az 1–3. javaslat rendben van: a 7. lépés most a hálózati és hitelesítési hibát is a `BLOCKED` ágra tereli („a merge helyben megmarad”), a `MERGED`/`BLOCKED` státusz egyértelmű, a `description` már említi a pusht. A `git fetch origin` csak a remote-tracking refeket frissíti, így nem ütközik a „ne pullolj” tilalommal.
+
+### Blokkoló probléma
+1. `.claude/agents/integrator.md:20` (új 7. előfeltétel): a szöveg és a parancs mást állít. A `git merge-base --is-ancestor origin/main main` akkor sikeres, ha az `origin/main` a lokális `main` őse. Ez kiszűri, ha a remote előrébb jár vagy elágazott, de **nem** szűri ki az „elmaradt pusht”: ha a lokális `main` előrébb jár egy korábbi, sikertelen push vagy egy 2.5-ös revert miatt, a parancs ugyanúgy sikeres. Ugyanabból a szabályból így két eltérő viselkedés következhet: aki a szöveget követi, az megáll `BLOCKED` státusszal, aki a parancsot, az továbbmegy, és a 7. lépésben a függő commitokat is felpusholja. A szabálynak egyértelműnek kell lennie. Javasolt irány (az egyiket kell választani):
+   - **a)** (egyszerűbb, javasolt) a „és nincs elmaradt push” rész törlése, és egy mondat arról, hogy egy korábban fel nem pusholt merge vagy revert a 2.7. lépésben fast-forwardként felmegy. Ez biztonságos: csak a `main` megy fel, force nélkül, és a 2.5. lépés újratesztje már az összevont `main`-en fut;
+   - **b)** ha az elmaradt pusht is meg kell fogni, akkor az ellenőrzés legyen egyenlőség: `git rev-parse main` = `git rev-parse origin/main`. Ilyenkor a függő commitokat az embernek kell felpusholnia.
+
+### Nem blokkoló
+2. `integrator.md:20`: ha maga a `git fetch origin` hibázik (hálózat, auth), az összehasonlítás egy elavult `origin/main`-nel fut. Érdemes kiírni: „ha a fetch nem sikerül, `BLOCKED`”.
+3. `integrator.md:43–45`: az új sor szerint a merge hash a következő branchen kerül a `PROGRESS.md`-be, két sorral lejjebb viszont „Frissítsd a `PROGRESS.md`-t (Kész szekció: feladat + merge commit hash)” áll. Javaslat: „feladat; a hash-t a következő feladat branche rögzíti”.
+
+VERDICT: CHANGES_REQUESTED
