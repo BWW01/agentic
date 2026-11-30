@@ -10,12 +10,13 @@ M0 – Váz (tervezve: `docs/plan/M0.md`, T1–T9 + T1b, T1c; megvalósítás fo
 - M0-T1b Logger redakció megerősítése (`feat/logger-redaction-hardening`): merge-elve, merge commit: 79f3a46
 - M0-T2 Drizzle séma, kliens, enum konstansok (`feat/db-schema`): merge-elve, merge commit: 5925e6d. Nyitott kérdések: FK `ON DELETE`, nullability, `workflows` 1:1, slug-regex (`docs/handoff/M0-T2-developer.md`)
 - M0-T1c Redakciós utómunka (`feat/redaction-followups`): merge-elve (`--no-ff`), merge commit: 7503f04. Tester, reviewer és security VERDICT: APPROVE.
+- M0-T4 API váz és `/health` (`feat/api-health`): merge-elve (`--no-ff`), merge commit: lásd a következő bejegyzést (a hash a push-policy branchen rögzítve). Tester, reviewer és security VERDICT: APPROVE. Benne a T1c 2. találat (`msgPrefix`) javítása.
 
 ## Folyamatban
-- M0-T4 API váz és `/health` (`feat/api-health`): developer kész (`docs/handoff/M0-T4-developer.md`), tester APPROVE (`docs/handoff/M0-T4-tester.md`, 4 QA-teszt, 3 Low/Info észrevétel), review-ra vár (reviewer + security-reviewer). Benne a T1c security 2. találatának (`msgPrefix`) javítása. Nyitott kérdések a handoffban (backtick a `not_logged_in` üzenetben, `HTTPException` leképezés a T5-ben, stale runner melletti `claudeAuth`).
+- (nincs)
 
 ## Következő feladat
-- Következő: T4 review, majd T5. Sorrend: T5 → T6 → T7 → T8 → T9 (ember jóváhagy)
+- Következő: T5. Sorrend: T5 → T6 → T7 → T8 → T9 (ember jóváhagy)
 - A T3 (`feat/db-bootstrap`, védett fájlok) a T2 után bármikor jöhet, emberi jóváhagyással.
 
 ## Blokkolók / nyitott kérdések
@@ -34,3 +35,9 @@ M0 – Váz (tervezve: `docs/plan/M0.md`, T1–T9 + T1b, T1c; megvalósítás fo
   - a fejlécek a valódi nevükkel logolandók (ne `authHeader` stb.);
   - env-hibánál csak a változó neve és a Zod `code`/`message` logolandó; `reportInput` ne legyen bekapcsolva, env-objektumot nem logolunk.
   - T5: a nyers session/CSRF token ne kerüljön logba (különösen `sid`/`csrf` néven).
+- **T5 kötelező** (forrás: `docs/handoff/M0-T4-security.md`, `M0-T4-reviewer.md`):
+  - 2. találat (kemény követelmény): hibás JSON -> 400 a parser üzenetének logolása nélkül; `HTTPException` a saját státusza szerint leképezve (csrf 403, 429); body méretkorlát.
+  - 3. találat: csak a kérés-validáció adhat 400-at.
+  - 8. találat: process-szintű unhandled error handler.
+- **T3 jegyzet:** `API_HOST` kerüljön a `.env.example`-be, és futtatandó a `test:db`.
+- **T9 jegyzet:** compose-ban `API_HOST=0.0.0.0` a port publikálása nélkül; healthcheck timeout > 3 s; `/health` pool/`statement_timeout` keményítés (6. találat).
