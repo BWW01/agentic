@@ -124,3 +124,36 @@ Az első kör mindhárom blokkoló pontja rendben van, és a nem blokkoló javas
 - Utána újra-review. Ha a 11. döntés kikerül (A), a többi változás jóváhagyható.
 
 VERDICT: CHANGES_REQUESTED
+
+## Újraellenőrzés (b8e05b6)
+
+Átnézett commit: b8e05b60086546e00fb0a82b6e03549a69d22362 (`feat/integrator-final-review`)
+
+### Összefoglaló
+A fa14434-es kör egyetlen blokkoló pontja, a 11. döntés, teljesen kikerült erről a branchről. A `CLAUDE.md` és az `integrator.md` 2.9-es lépése sikertelen push esetén ismét az embernek szól. A `developer.md` és a `CLAUDE.md` „Kész” definíciója most összhangban van a worktree-szabállyal és azzal, hogy a `PROGRESS.md`-t a developer nem szerkeszti. Nincs blokkoló probléma.
+
+### Mit csináltam
+- Átnéztem a `git diff fa14434 b8e05b6` kimenetét (a handoff nélkül): `developer.md`, `integrator.md` 2.9, `CLAUDE.md`, `M0.md`.
+- Ellenőriztem, hogy a 11. döntés minden nyoma eltűnt-e a `CLAUDE.md`-ből, a `M0.md`-ből és az `integrator.md`-ből. Eltűnt. A 9. döntés újra egyezik a szabályokkal.
+- Összevetettem a „Kész” 4. pontját (`CLAUDE.md:19`), a worktree-szabályt (`CLAUDE.md:23`) és a `developer.md` 16. és 25. sorát. Egyeznek.
+- `bun run lint`: zöld. A diff kódot nem érint.
+
+### Blokkoló problémák
+Nincs.
+
+### Nem blokkoló javaslatok
+1. **A `reviewer.md:11`, `security-reviewer.md:10` és `tester.md:10` bemenete még `git diff main...HEAD`.** Mivel a fő checkout most mindig a `main`-en áll, ha ezek az agentek ott futnak, üres diffet látnak. A tester ráadásul commitol is, és a `main`-re commitolhatna. Javaslat: `git -C <worktree> diff main...<branch>`, és a testernél `cd <worktree> && ...`, ugyanúgy, mint a `developer.md`-ben.
+2. A fa14434-es kör nem blokkoló 2–5. pontja még nyitott:
+   - `$MAIN`/`$WT` csak jelölés, és az `OLD_BASE` sorát egy hívásban kell futtatni;
+   - a scope-ot a `main`-beli `docs/plan` változatához kell mérni;
+   - a revert `HEAD` helyett `main`-re hivatkozhatna;
+   - az abszolút útvonalak gépfüggők.
+   Ezek ráérnek egy későbbi kis módosításra.
+
+### Nyitott kérdések / kockázatok
+- Nincs újabb. Az orchestrator push-joga külön branchen (`feat/orchestrator-push`) kap külön review-t.
+
+### Következő lépésnek
+- Integrator: merge-elheti a szokásos folyamat szerint. Ez az első branch, amelyre már az új merge-kapu vonatkozik, ezért a kapu `Átnézett commit` összevetése ehhez a hash-hez történik.
+
+VERDICT: APPROVE
