@@ -6,7 +6,7 @@ M0 – Váz (tervezve: `docs/plan/M0.md`, 9 feladat T1–T9; megvalósítás fol
 ## Kész
 - Döntések: Tailwind (ADR 0001), runner a hoston + előfizetéses mód alapértelmezetten (ADR 0002), automatikus integráció az integrator agenttel (ADR 0004, felváltja a 0003-at)
 - M0 terv + ADR 0005 (health a runner heartbeatből), 0006 (tesztek élő DB nélkül), 0007 (session auth, same-origin), 0008 (postgres.js driver, teljes első séma)
-- M0-T1 Monorepo váz (`feat/monorepo-scaffold`): merge-elve, merge commit: MERGEHASH
+- M0-T1 Monorepo váz (`feat/monorepo-scaffold`): merge-elve, merge commit: 57ed9e8
 
 ## Folyamatban
 - (nincs)
