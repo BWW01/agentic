@@ -12,7 +12,7 @@ M0 – Váz (tervezve: `docs/plan/M0.md`, T1–T9 + T1b, T1c; megvalósítás fo
 - M0-T1c Redakciós utómunka (`feat/redaction-followups`): merge-elve (`--no-ff`), merge commit: 7503f04. Tester, reviewer és security VERDICT: APPROVE.
 
 ## Folyamatban
-- M0-T4 API váz és `/health` (`feat/api-health`): developer kész (`docs/handoff/M0-T4-developer.md`), review-ra vár (reviewer + security-reviewer). Benne a T1c security 2. találatának (`msgPrefix`) javítása. Nyitott kérdések a handoffban (backtick a `not_logged_in` üzenetben, `HTTPException` leképezés a T5-ben, stale runner melletti `claudeAuth`).
+- M0-T4 API váz és `/health` (`feat/api-health`): developer kész (`docs/handoff/M0-T4-developer.md`), tester APPROVE (`docs/handoff/M0-T4-tester.md`, 4 QA-teszt, 3 Low/Info észrevétel), review-ra vár (reviewer + security-reviewer). Benne a T1c security 2. találatának (`msgPrefix`) javítása. Nyitott kérdések a handoffban (backtick a `not_logged_in` üzenetben, `HTTPException` leképezés a T5-ben, stale runner melletti `claudeAuth`).
 
 ## Következő feladat
 - Következő: T4 review, majd T5. Sorrend: T5 → T6 → T7 → T8 → T9 (ember jóváhagy)
