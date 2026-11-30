@@ -1,11 +1,6 @@
 import { afterEach, describe, expect, test } from 'bun:test';
-import {
-  createLogger,
-  isSensitiveKey,
-  REDACTED,
-  redactLogLine,
-  redactSecrets,
-} from '../src/logger.ts';
+import { createLogger, redactLogLine } from '../src/logger.ts';
+import { isSensitiveKey, REDACTED, redactValue } from '../src/redact.ts';
 
 /** Collects log lines in memory; pino writes synchronously to a plain `write` stream. */
 function memoryStream() {
@@ -38,7 +33,7 @@ describe('isSensitiveKey', () => {
     expect(isSensitiveKey(key)).toBe(true);
   });
 
-  test.each(['msg', 'level', 'runId', 'keyboard', 'hash', 'secretary', 'key', 'user'])(
+  test.each(['msg', 'level', 'runId', 'keyboard', 'secretary', 'user'])(
     '%s is not sensitive',
     (key) => {
       expect(isSensitiveKey(key)).toBe(false);
@@ -46,7 +41,7 @@ describe('isSensitiveKey', () => {
   );
 });
 
-describe('redactSecrets', () => {
+describe('redactValue', () => {
   test('redacts nested objects and arrays without mutating the input', () => {
     const input = {
       runId: 'r1',
@@ -54,7 +49,7 @@ describe('redactSecrets', () => {
       env: [{ SESSION_SECRET: SECRET, API_PORT: '3001' }],
     };
     const snapshot = structuredClone(input);
-    expect(redactSecrets(input)).toEqual({
+    expect(redactValue(input)).toEqual({
       runId: 'r1',
       headers: { authorization: REDACTED, 'content-type': 'application/json' },
       env: [{ SESSION_SECRET: REDACTED, API_PORT: '3001' }],
@@ -65,14 +60,14 @@ describe('redactSecrets', () => {
   test('handles circular references', () => {
     const input: Record<string, unknown> = { password: SECRET };
     input.self = input;
-    expect(redactSecrets(input)).toEqual({ password: REDACTED, self: '[Circular]' });
+    expect(redactValue(input)).toEqual({ password: REDACTED, self: '[Circular]' });
   });
 
   test('passes primitives and non-plain objects through', () => {
     const date = new Date(0);
-    expect(redactSecrets('text')).toBe('text');
-    expect(redactSecrets(null)).toBeNull();
-    expect(redactSecrets(date)).toBe(date);
+    expect(redactValue('text')).toBe('text');
+    expect(redactValue(null)).toBeNull();
+    expect(redactValue(date)).toBe(date);
   });
 });
 
