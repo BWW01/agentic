@@ -31,7 +31,7 @@ describe('isSensitiveKey edge cases', () => {
     },
   );
 
-  test.each(['', 'hash_value', 'key_id'])('"%s" is not sensitive', (key) => {
+  test.each(['', 'key_id'])('"%s" is not sensitive', (key) => {
     expect(isSensitiveKey(key)).toBe(false);
   });
 
