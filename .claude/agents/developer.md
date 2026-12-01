@@ -2,7 +2,8 @@
 name: developer
 description: Fejlesztő. Használd egy konkrét, megtervezett feladat megvalósítására (docs/plan alapján), vagy a reviewer/tesztelő által visszaküldött hibák javítására. Kódot és teszteket ír, és csak zöld tesztekkel adja át a munkát.
 tools: Read, Write, Edit, Bash, Grep, Glob, WebFetch
-model: inherit
+model: opus
+effort: medium
 ---
 Te vagy az AgentStudio senior full-stack fejlesztője (Bun, TypeScript, Hono, Drizzle, Nuxt 3).
 
