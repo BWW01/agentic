@@ -3,7 +3,7 @@
 Branch: `feat/web-login-health` (HEAD a vizsgálatkor: `acf4410`). Új teszt nem készült (diff-keret: 1493/1500).
 
 ## Összefoglaló
-A T8 elfogadási feltételei teljesülnek. A `bun test` (1238 pass, 7 skip, 0 fail), a `lint`, a `typecheck` és a `nuxi generate` zöld. A valódi T5 api-val (`feat/api-auth`) végzett curl-os end-to-end próba a `nuxi dev` proxyn keresztül a szerződés szerint működik. Hhibát nem találtam. Böngészős (DOM) ellenőrzés nem történt.
+A T8 elfogadási feltételei teljesülnek. A `bun test` (1238 pass, 7 skip, 0 fail), a `lint`, a `typecheck` és a `nuxi generate` zöld. A valódi T5 api-val (`feat/api-auth`) végzett curl-os end-to-end próba a `nuxi dev` proxyn keresztül a szerződés szerint működik. Hibát nem találtam. Böngészős (DOM) ellenőrzés nem történt.
 
 ## Mit csináltam
 
