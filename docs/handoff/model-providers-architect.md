@@ -2,92 +2,108 @@
 
 Branch: `feat/model-providers` (worktree: `/home/richrd/projects/agent-studio-wt/model-providers`). Csak dokumentáció, kód nincs.
 
-**A változások nincsenek commitolva.** Ebben a sessionben nem volt shell-hozzáférésem, git parancsot nem tudtam futtatni. A commitot az orchestrator vagy a következő agent végezze, három commitban:
-- `docs(decisions): add ADR 0011 for DeepInfra model providers`
-- `docs(spec): add deepinfra auth mode and model map (ADR 0011)`
-- `docs(handoff): add model-providers architect handoff`
+Az első kör az orchestrator által commitolva. Ez a második kör: a reviewer és a security-reviewer `CHANGES_REQUESTED` találatainak javítása, az orchestrator döntései és egy emberi döntés alapján. Ebben a körben csak fájlokat szerkesztettem; a commitot az orchestrator végzi.
 
 ## Összefoglaló
-**Javaslat:** a DeepInfra-modellek **ugyanazon a Claude Agent SDK-motoron** fussanak, harmadik hitelesítési módként (`auth_mode = deepinfra`).
-- **Útvonal:** a DeepInfra hivatalos, Claude Code-hoz dokumentált Anthropic-kompatibilis végpontja (`https://api.deepinfra.com/anthropic`), `ANTHROPIC_BASE_URL` + `ANTHROPIC_AUTH_TOKEN` env-vel.
-- **Saját motor nem kell.** A SPEC 2.3 ("nincs saját LLM-hívó réteg") sértetlen marad.
-- **Modellválasztás:** az agent `model` mezője alias marad, a projekt `model_map`-je oldja fel DeepInfra-ID-re. Egyedi agentnél teljes DeepInfra-ID is megadható.
-- **Modell-lista:** a DeepInfra publikus, kulcs nélküli modell-listájából jön, az api-n át, cache-elve, szabad szöveges tartalékkal.
-- **Gyerek-env:** szigorú allowlist. Az `ANTHROPIC_BASE_URL` csak kódbeli konstansként, csak `deepinfra` módban és csak `ANTHROPIC_AUTH_TOKEN`-nel együtt kerülhet bele. Ez lezárja a T6 security 1–2. találatát is.
-- **Sémaváltozás:** egyetlen additív migráció, az M1 első feladatában.
-- **Ütemezés:** M0 nem változik. A munka M1-be (séma, credentialök, modell-lista, agent-mező), M2-be (projekt DeepInfra-módja) és M3-ba kerül (spike, env-allowlist, health, hibák).
+**Javaslat:** a DeepInfra-modellek **ugyanazon a Claude Agent SDK-motoron** fussanak, harmadik hitelesítési módként (`auth_mode = deepinfra`), a DeepInfra hivatalos Anthropic-kompatibilis végpontján (`https://api.deepinfra.com/anthropic`). Saját motor nem kell, és a SPEC 2.3 sértetlen marad.
 
-**Fő kockázat:** az Anthropic hivatalosan nem támogatja, hogy a Claude Code nem Claude modellekkel fusson. A DeepInfra dokumentációja nem írja le kifejezetten a tool use támogatását. Ezért az M3 első lépése egy valódi kulccsal végzett spike, és ennek eredménye kapuként dönt a `deepinfra` mód élesítéséről.
+Az ADR 0011 státusza: **elfogadva** (orchestrator, az ember delegálásával). A `deepinfra` mód élesítése az M3-MP0 spike kapuján múlik.
+
+**A második kör fő változásai:**
+- **Gyerekfolyamatok env-je:** az allowlist a runner **minden** gyerekfolyamatára vonatkozik: SDK, done-check, integrációs git- és check-parancsok, health. A T6 1. találatának lezárása ennek megfelelően pontosítva: env-öröklés tekintetében zárul, a `.env` fájlként olvasható marad (elfogadott kockázat).
+- **SDK-opciók:** `settingSources: []` és `strictMcpConfig: true` **minden módban** (fail-closed). A `CLAUDE.md` a system promptba kerül. Veszteség: az `@import` nem bontódik ki.
+- **Host-fájlok kockázata:** emberi döntés: „Csak szélesebb figyelmeztetés”. A projekt-figyelmeztetés kimondja, hogy a runner felhasználója által olvasható bármely fájl (a `~/.claude` és az AgentStudio `.env`-je is) a DeepInfrához kerülhet. Technikai korlátozás nincs, a kockázat kifejezetten elfogadott.
+- **Izolált config könyvtár:** minden SDK-hívás előtt ellenőrzött (nem symlink, saját tulajdon, `0700`, nincs credential- vagy settings-fájl).
+- **Runner-oldali ellenőrzések:** provider- és `sk-ant-`-ellenőrzés (kis- és nagybetűtől függetlenül), run-szintű snapshot (`runs.engine_config`).
+- **Modell-lista:** stream-alapú korlátok, single-flight, tételenkénti validáció.
+- **Redakció:** kódolt alakokra is.
+- **Spike-lista:** 14 pontra bővült, a kulcskezelési szabályokkal együtt.
 
 ## Mit csináltam
-- **Elolvastam:**
-  - `CLAUDE.md`, `SPEC.md` (teljes), `PROGRESS.md`, `docs/plan/M0.md` (eleje);
-  - ADR 0002, 0005, 0008, 0009;
-  - `docs/handoff/M0-T6-security.md`;
-  - a `db-bootstrap` worktree-ből `docs/handoff/M0-T3-developer.md` és `.env.example` (a main-en még nincs ott);
-  - `packages/db/src/constants.ts`, `schema/{agents,projects,system,enums}.ts`, `apps/runner/src/subscription-env.ts`, és a `packages/shared/src/redact.ts` mintái.
-- **Kutattam (csak hivatalos forrás, az URL-ek az ADR "Források" részében):**
-  - DeepInfra: az Anthropic-kompatibilis végpont, az OpenAI-végpont, a tool calling, valamint a modell-lista API-k (`/v1/models`, `/models/list`, `/anthropic/v1/models`).
-  - Claude Code / Agent SDK:
-    - gateway-dokumentáció (formátum, fejlécek, nem Claude modellek, model discovery);
-    - env-változók (`CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST`, `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB`, a modell-slotok, `CLAUDE_CONFIG_DIR`);
-    - hitelesítési sorrend és credential-tárolás;
-    - az SDK `env` / `model` / `settingSources` opciói;
-    - az SDK áttekintője (licenc).
-- **Megírtam:** `docs/decisions/0011-model-providers-deepinfra.md` (Kontextus / Opciók / Döntés / Következmények / Források). Benne a feladatbontás mérföldkövenként (10. pont, M1-MP1 … M3-MP6).
-- **Módosítottam a `SPEC.md`-t.** Minden változott bekezdés, táblázatsor és kódsor `[ADR 0011]` jelölést kapott; `grep -n "ADR 0011" SPEC.md` mindet megtalálja. Érintett részek:
-  - 2.1 (6.), 2.3;
-  - 4.1: Agent.model, Project.auth_mode/credential_id/model_map, Run.total_cost_usd, Credential.provider;
-  - 5.1, 5.2, 5.6;
-  - 6 (`/credentials`, új `/providers/deepinfra/models`, `/health`);
-  - 7.3 (modell, env, költség), 7.5 (új `deepinfra` mód és allowlist bekezdés, `api_key` izolált config dir, `/health`);
-  - 8.1 (értékalapú redakció);
-  - 10 (`RUNNER_STATE_DIR`, nincs DeepInfra env);
-  - 12 (M1, M2, M3 tartalom és elfogadási pontok; M0 változatlan);
-  - 13 (4. döntés).
-- **Kódot, tesztet, migrációt, `.env.example`-t és `PROGRESS.md`-t nem módosítottam.**
+### 1. kör
+- Kutatás hivatalos forrásokból (DeepInfra: Anthropic- és OpenAI-végpont, tool calling, modell-lista API-k; Claude Code / Agent SDK: gateway, env-változók, hitelesítési sorrend, SDK-opciók).
+- Megírtam az ADR 0011-et, a `[ADR 0011]`-jelölt SPEC-módosításokat és ezt a handoffot.
 
-### Kutatási eredmények röviden
-| Kérdés | Válasz | Forrás |
-|---|---|---|
-| DeepInfra OpenAI-végpont | `https://api.deepinfra.com/v1/openai`, `Authorization: Bearer`, `tools`/`tool_choice` támogatott | docs.deepinfra.com/chat/overview, /chat/tool-calling |
-| DeepInfra Anthropic-végpont | **Van**: `https://api.deepinfra.com/anthropic` (`/v1/messages`, `count_tokens`, `/v1/models`); Bearer vagy `x-api-key`; Claude Code-hoz dokumentált env-ekkel | docs.deepinfra.com/integrations/anthropic |
-| Modell-ID formátum | `org/Model-Name`, `MODEL:VERSION`, `deploy_id:…`; továbbárult Claude: `anthropic/claude-…` | ugyanott |
-| Tool use | OpenAI-felületen dokumentált (párhuzamos: "quality may vary", nested: nem). Az Anthropic-felületen **nincs kifejezetten leírva**. Modellenkénti képességlista nincs | docs.deepinfra.com/chat/tool-calling, /api-reference/models/* |
-| SDK nem Anthropic backenddel | Működik `ANTHROPIC_BASE_URL`-lel (Anthropic Messages formátum), de az Anthropic **nem támogatja** nem Claude modellekkel | code.claude.com/docs/en/llm-gateway, /llm-gateway-protocol |
-| OAuth-szivárgás veszélye | **Dokumentált**: credential-változó nélküli `ANTHROPIC_BASE_URL` mellett a claude.ai-login tokenje megy a gatewayre | code.claude.com/docs/en/llm-gateway |
-| Settings-fájl felülírás | A settings `env` felülírja a shell env-et. A `CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST=1` letiltja, hogy a settings-fájlok végpontot vagy credentialt állítsanak | code.claude.com/docs/en/llm-gateway-connect, /env-vars |
-| Kulcs a Bash-ből | `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1` eltávolítja (név- és értékminta alapján) | code.claude.com/docs/en/env-vars |
+### 2. kör (ez a változat)
+- **Elolvastam:** `docs/handoff/model-providers-reviewer.md`, `docs/handoff/model-providers-security.md`, és az ADR orchestrator által hozzáadott "Emberi döntések" részét.
+- **Új hivatalos forrás** (az ADR-ben [C9]): https://code.claude.com/docs/en/agent-sdk/claude-code-features. Ezt igazolja:
+  - a `settingSources` elhagyása = `["user", "project", "local"]`. A reviewer emléke ("alapból semmi") nem egyezik a mai dokumentációval; az ADR állítása helyes volt, most forrással is alá van támasztva;
+  - mit tölt be az egyes forrás;
+  - mi töltődik be a `settingSources`-tól függetlenül: `~/.claude.json`, auto memory, claude.ai connectorok.
+
+  Ennek alapján került be a `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1` és a `strictMcpConfig: true`.
+- **Az aliaslistát ellenőriztem** ([C8]): `default`, `best`, `fable`, `sonnet`, `opus`, `haiku`, `sonnet[1m]`, `opus[1m]`, `opusplan`, valamint az `inherit`.
+- **`docs/decisions/0011-model-providers-deepinfra.md`** (teljes átírás, a szerkezet megmaradt):
+  - státusz: elfogadva, spike-kapuval;
+  - a "NEM igazolt" lista 14 pontos spike-lista: a reviewer onboarding-pontja, a security-reviewer 9 pontja (köztük: credential csak az `api.deepinfra.com`-ra megy), és a context/output limit;
+  - 2. pont: a kulcs nem tartalmazhat `sk-ant-`-t (kis- és nagybetűtől függetlenül); a credential nem módosítható; törléskor dialógus, futáskor `paused`;
+  - 3. pont: zárt aliaslista és leképezés (`fable`/`default` → default, `best`/`opusplan`/`opus[1m]` → opus, `sonnet[1m]` → sonnet), `/^claude-/i`, YAML-biztos `model`, konzervatív `131072` kontextus-alapérték, mentéskori modell-eltérés figyelmeztetés, a modell-lista korlátai;
+  - 5. pont (átstrukturálva):
+    - a) bázis-allowlist minden gyerekfolyamatnak;
+    - b) parancs-env (done-check; git + `SSH_AUTH_SOCK`; health);
+    - c) engine-env (+ `CLAUDE_CODE_DISABLE_AUTO_MEMORY`; `CLAUDE_CONFIG_DIR` megtartása előfizetéses módban);
+    - d) SDK-opciók: `settingSources: []`, `strictMcpConfig`, `CLAUDE.md` a promptban, `@import`-veszteség, lazítás csak bizonyítékkal;
+    - e) config könyvtár ellenőrzése minden hívás előtt;
+    - f) runner-oldali ellenőrzések; bővített invariánsok;
+  - 6. pont (új): run-szintű snapshot (`runs.engine_config`);
+  - 7. pont: hiányzó credential → `paused`, saját 429-es üzenet, redakció kódolt alakokra és minden csatornára;
+  - 8. pont: a `/health`-ellentmondás feloldva. A `claudeAuth` szabálya nem változik, egyetlen új szabály: `unreachable` → `degraded`. A `not_configured` és az `unknown` nem ront, stale heartbeatnél `unknown`;
+  - 9. pont: `RUNNER_STATE_DIR` `~/`-kifejtéssel, más relatív útvonal esetén hiba;
+  - 10. pont: `runs.engine_config` a migrációban; enum-figyelmeztetés (a `'deepinfra'` értéket egy későbbi migráció sem használhatja ugyanabban a futásban);
+  - 11. pont (új): nem kötelező dev-setup ajánlás (külön OS-felhasználó, `.env` a `WORKSPACE_ROOTS`-on kívül), a korlátaival együtt;
+  - 12. pont:
+    - az MP2 kettébontva (MP2a API + AES helper, MP2b UI);
+    - az MP3 függ az M1 agent-szerkesztőtől;
+    - az MP5 átnevezve `feat/child-process-env`-re;
+    - az MP6 csak health; a hibaleképezés az SDK-motor feladatáé;
+    - a spike önálló, az MP5 előtt fut;
+    - élesítési kapu: a spike után az ember a kulcsellenőrzéseket a valódi env-builderrel is megismétli;
+    - pontosítva, melyik T6-találatot mi zárja le;
+  - "Következmények": az adatkezelési kockázat kibővítve a host-fájlokra, kifejezetten elfogadottként; funkcióvesztés (`settingSources: []`) és a done-check env következménye;
+  - "Emberi döntések" (az orchestrator részének átdolgozása): elfogadás, a setup-értelmezés megerősítése, a „Csak szélesebb figyelmeztetés” szó szerint, a nem támogatott út, a spike kulcskezelése (az ember futtatja, néhány dolláros keret, költési korlát, stdin, eldobható repó, rotáció, agent nem látja a kulcsot).
+- **`SPEC.md`:** minden változás `[ADR 0011]` jelölésű; `grep -n "ADR 0011" SPEC.md` mindet megtalálja. Új vagy módosított jelölt helyek ebben a körben:
+  - 4.1: Agent.model (aliaslista, kis- és nagybetű), Run.engine_config (új sor), Credential.provider (nem módosítható, `sk-ant-` bárhol);
+  - 5.1: modellmező;
+  - 5.2: a bővített host-fájl figyelmeztetés szó szerinti szövege, modell-eltérés figyelmeztetés, `@import`-megjegyzés;
+  - 5.3: workflow-mentéskori figyelmeztetés (új jelölés);
+  - 5.6: törlés-megerősítés;
+  - 6.: `/credentials` és a modell-lista hibakódja;
+  - 7.2: a fájlok nem töltődnek be (új jelölés);
+  - 7.3: system prompt `CLAUDE.md`-vel, aliasos feloldás, `settingSources`/`strictMcpConfig`, done-check env;
+  - 7.5:
+    - előfizetéses bekezdés: allowlist-hivatkozás és `CLAUDE_CONFIG_DIR`;
+    - `deepinfra`: kontextus-alapérték, hibák;
+    - új bekezdések: config könyvtár ellenőrzése, runner-oldali credential-ellenőrzés;
+    - a gyerekfolyamat-bekezdés minden folyamatra kiterjesztve;
+    - `/health` összesítés;
+  - 7.7: integrációs parancsok env-je (új jelölés);
+  - 8.1: kódolt alakok és csatornák;
+  - 9.: YAML-biztos `model` (új jelölés);
+  - 10.: `RUNNER_STATE_DIR` szabály;
+  - 12.: M1, M2 és M3 tartalma és elfogadási feltételei;
+  - 13.: a 4. döntés.
 
 ## Nyitott kérdések / kockázatok
-1. **Értelmezés (megerősítendő):** a "setup" kifejezést projekt- és agent-konfigurációként (credential, `auth_mode`, agent `model`, projekt `model_map`) és env/dev-setupként értelmeztem. Telepítő varázslót vagy globális modellválasztót nem terveztem. Ez az én értelmezésem, az ADR is így jelöli.
-2. **Kell valódi DeepInfra-kulcs és keret a spike-hoz (M3-MP0).** Kérdések: van-e DeepInfra-fiók, mekkora költséget enged az ember a spike-ra, és ki futtatja. A kulcsot az ember adja meg credentialként vagy egy helyi shellben; agent ne lássa, és ne kerüljön fájlba.
-3. **A spike-nak igazolnia kell** (a dokumentáció nem igazolja):
-   - a tool use teljes útja (Read, Edit, Bash, Grep, Glob) a DeepInfra Anthropic-végpontján;
-   - hogy a `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB` az `ANTHROPIC_AUTH_TOKEN`-t is eltávolítja;
-   - hogy a `CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST` figyelmen kívül hagyja a projekt `.claude/settings.json`-jában megadott `ANTHROPIC_BASE_URL`-t, és nem rontja el az előfizetéses módot;
-   - az SDK hibaformája 401/402/429/404 esetén;
-   - a `total_cost_usd` értéke ismeretlen ID-re;
-   - hogy szükséges-e a `CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS=1`;
-   - mely modellek tartják be a stage-keretet (átadó fájl, `VERDICT:`);
-   - az izolált `CLAUDE_CONFIG_DIR` mellett nincs-e first-run/onboarding akadály nem interaktív módban.
-4. **Nem támogatott útvonal** (Anthropic: "doesn't support routing Claude Code to non-Claude models"). Tiltást a felhasznált hivatalos oldalakon nem találtam; az SDK-ra a Commercial Terms vonatkozik. Ha az ember jogi megerősítést akar, azt neki kell elvégeznie; én nem értékeltem jogilag.
-5. **Adatkezelés:** `deepinfra` módban a kód és a task spec harmadik félhez kerül. Ez üzleti döntés, projektenként. A terv figyelmeztetést ad, tiltást nem.
-6. **Scope-bővülés az M1-ben:** a credentialök CRUD-ja eddig egyik mérföldkőben sem szerepelt kifejezetten. Az M1-be tettem, mert az M2 projekt-szerkesztő erre épül. Az M1-terv architectje ezt mozgathatja az M2-be, ha az M1 túl nagy.
-7. **`/health`:** csak DeepInfrát használó üzemben a `claudeAuth` miatt az összesített állapot `degraded` maradhat. MVP-ben elfogadottnak jelöltem. Ha zavaró, egy későbbi ADR 0005-módosítás tegye függővé attól, hogy van-e `subscription` projekt.
-8. **Új hibakód:** `UPSTREAM_UNAVAILABLE` (502), ADR 0009-bővítéssel az M1-MP3-ban.
-9. **Migráció sorszáma:** a T3 `0000_init`-je még nincs a main-en. Ha a T3 merge előtt változik, az M1-MP1 migrációja ettől függetlenül a drizzle-kit által adott következő sorszámot kapja; a terv nem rögzít fájlnevet.
-10. **Új függőség nincs a tervben.** A modell-lista a beépített `fetch`-csel készül.
+1. **Spike (M3-MP0):** az ember futtatja; a 14 pont eredménye dönt az élesítésről. Ha a tool use vagy a credential-elkülönítés (spike 2–5.) nem igazolható, új ADR kell a saját motorról (SPEC 2.3-módosítással).
+2. **Host-fájlok:** kifejezetten elfogadott kockázat, technikai korlátozás nélkül. Ha később kompenzáló kontroll kell (útvonal-korlátozó `PreToolUse` hook, izolált `HOME`, Bash-tiltás `deepinfra` módban, sandbox), az új döntés; a security-reviewer 1. találatának javaslatai ehhez kiindulópontok.
+3. **Shell-snapshot (spike 7.):** ha az rc-fájlok exportjai bekerülnek a Bash eszköz env-jébe, az allowlist ezekre nem hat. A döntés szerint erre nincs izolált `HOME`; csak a dev-setup ajánlás (rc-fájlokban ne legyen titok) mérsékli.
+4. **Done-check env:** az extra env-et igénylő projekttesztek (pl. saját teszt-DB URL) MVP-ben csak a projekt saját konfigurációjából olvashatnak. A projektenkénti env-allowlist MVP+ javaslat, nincs betervezve.
+5. **Publikus `/health`:** a `deepinfra: not_configured`/`ok` elárulja, hogy van-e DeepInfra credential. A T4 4. kérdésének (publikus részletesség) döntését követi; ez továbbra is nyitott.
+6. **`CLAUDE.md` `@import`:** `settingSources: []` mellett nem bontódik ki. Ha egy projekt erre épít, a szöveget be kell másolni; a UI megjegyzésben jelzi.
+7. **Nem ellenőrzött:** a `CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST` pontos hatása és a `SUBPROCESS_ENV_SCRUB` az `ANTHROPIC_AUTH_TOKEN`-re. Mindkettő a spike listáján van; az előbbi már csak második védelmi réteg.
 
 ## Következő lépésnek
-- **Orchestrator:**
-  1. Commitolja a három fájlt (lásd fent), majd kérjen reviewert. A SPEC-diff `grep -n "ADR 0011" SPEC.md`-vel átnézhető.
-  2. Döntsön az ADR 0011 elfogadásáról (javasolt → elfogadva), és kérdezze meg az embert a 2. és az 5. pontról.
-- **Integrator (merge-kor):** a `PROGRESS.md` "Blokkolók / nyitott kérdések" részébe kerüljön be:
-  - az M3 előfeltételek közé: az M3-MP0 spike és az M3-MP5 (env-allowlist). Utóbbi lezárja a T6 security 1., 2., 5. és 6. pontját;
-  - az M1-terv elé: az M1-MP1/MP2/MP3 feladatok (ADR 0011, 10. pont).
-- **M1-tervező architect:** az M1-MP1 (védett migráció, emberi jóváhagyás) legyen az első M1-feladat, az M1-MP2 és az M1-MP3 utána, párhuzamosíthatóan.
+- **Orchestrator:** commitolja a három módosított fájlt, például:
+  - `docs(decisions): apply review findings to ADR 0011`
+  - `docs(spec): extend ADR 0011 env allowlist and warnings`
+  - `docs(handoff): update model-providers architect handoff`
+
+  Ezután kérjen újra-review-t (reviewer és security-reviewer, új commit-hash-sel).
+- **Integrator (merge-kor):** a `PROGRESS.md`-be:
+  - az M1-terv elé: M1-MP1, M1-MP2a, M1-MP2b, M1-MP3 (ADR 0011, 12. pont);
+  - az M3 előfeltételek közé: a spike (M3-MP0, ember futtatja) és az M3-MP5 (`feat/child-process-env`). Ez lezárja a T6 1. (env) és 2. találatát; az 5., 6. és 8. az SDK-motor feladatáé marad.
+- **M1-tervező architect:** az M1-MP1 (védett migráció, emberi jóváhagyás) az első. Az MP3 az M1 agent-szerkesztő feladata után jöhet.
 - **M3-tervező architect:**
-  - az M3-MP0 spike-ot tegye az SDK-motor feladata elé;
-  - a spike eredményét írja be az ADR 0011-be (státusz → elfogadva vagy módosítva);
-  - sikertelen tool use esetén új ADR-t írjon a saját motorról (SPEC 2.3-módosítással, emberi döntéssel).
+  - sorrend: a spike az MP5 előtt, az MP5 az első SDK-session előtt;
+  - az élesítési kapu (spike + MP5 + a kulcsellenőrzések megismétlése a valódi env-builderrel) kerüljön a terv elfogadási feltételei közé;
+  - a hibaleképezés (ADR 7. pont) az SDK-motor feladatába kerül.
