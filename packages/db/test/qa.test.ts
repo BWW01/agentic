@@ -16,12 +16,22 @@ describe('M0-T2 acceptance: drizzle config and migrations folder', () => {
     expect(config.dialect).toBe('postgresql');
   });
 
-  test('config carries no credentials (no env read, no secret)', () => {
-    expect('dbCredentials' in config).toBe(false);
+  test('config credentials come only from DATABASE_URL (nothing hard-coded)', () => {
+    // T3: `dbCredentials` is set from the env when present, otherwise absent.
+    const url = process.env.DATABASE_URL;
+    if (url) {
+      // Compared as a boolean so that a failure never prints the URL (it may hold a password).
+      const credentials = 'dbCredentials' in config ? config.dbCredentials : undefined;
+      expect(credentials !== undefined && 'url' in credentials && credentials.url === url).toBe(
+        true,
+      );
+    } else {
+      expect('dbCredentials' in config).toBe(false);
+    }
   });
 
-  test('migrations folder is NOT created by T2 (generation is T3)', () => {
-    expect(existsSync(join(pkgRoot, 'migrations'))).toBe(false);
+  test('migrations folder is created by T3 (drizzle-kit generate)', () => {
+    expect(existsSync(join(pkgRoot, 'migrations', 'meta', '_journal.json'))).toBe(true);
   });
 });
 

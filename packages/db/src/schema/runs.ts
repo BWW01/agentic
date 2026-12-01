@@ -46,7 +46,7 @@ export const tasks = pgTable(
     id: uuid('id').primaryKey().defaultRandom(),
     projectId: uuid('project_id')
       .notNull()
-      .references(() => projects.id),
+      .references(() => projects.id, { onDelete: 'cascade' }),
     title: text('title').notNull(),
     spec: text('spec').notNull(),
     status: taskStatusEnum('status').notNull().default('backlog'),
@@ -64,9 +64,11 @@ export const runs = pgTable(
     id: uuid('id').primaryKey().defaultRandom(),
     taskId: uuid('task_id')
       .notNull()
-      .references(() => tasks.id),
+      .references(() => tasks.id, { onDelete: 'cascade' }),
     status: runStatusEnum('status').notNull().default('queued'),
-    currentStageId: uuid('current_stage_id').references(() => workflowStages.id),
+    currentStageId: uuid('current_stage_id').references(() => workflowStages.id, {
+      onDelete: 'set null',
+    }),
     loopCount: jsonb('loop_count').$type<RunLoopCount>().notNull().default({}),
     startedAt: timestamptz('started_at'),
     finishedAt: timestamptz('finished_at'),
@@ -75,6 +77,7 @@ export const runs = pgTable(
     inputTokens: bigint('input_tokens', { mode: 'number' }).notNull().default(0),
     outputTokens: bigint('output_tokens', { mode: 'number' }).notNull().default(0),
     integration: jsonb('integration').$type<RunIntegration>(),
+    createdAt: createdAt(),
   },
   (t) => [index('runs_task_id_idx').on(t.taskId)],
 );
@@ -86,13 +89,16 @@ export const stageExecutions = pgTable(
     id: uuid('id').primaryKey().defaultRandom(),
     runId: uuid('run_id')
       .notNull()
-      .references(() => runs.id),
+      .references(() => runs.id, { onDelete: 'cascade' }),
+    // ADR 0010: CASCADE along the project chain (project -> workflow -> stage). The API must not
+    // delete a single stage that already has executions.
     stageId: uuid('stage_id')
       .notNull()
-      .references(() => workflowStages.id),
+      .references(() => workflowStages.id, { onDelete: 'cascade' }),
+    // ADR 0010: RESTRICT keeps the agent (and its versions) of every execution in history.
     agentVersionId: uuid('agent_version_id')
       .notNull()
-      .references(() => agentVersions.id),
+      .references(() => agentVersions.id, { onDelete: 'restrict' }),
     attempt: integer('attempt').notNull(),
     status: stageExecutionStatusEnum('status').notNull(),
     verdict: verdictEnum('verdict'),
@@ -112,8 +118,10 @@ export const runEvents = pgTable(
     id: bigserial('id', { mode: 'number' }).primaryKey(),
     runId: uuid('run_id')
       .notNull()
-      .references(() => runs.id),
-    stageExecutionId: uuid('stage_execution_id').references(() => stageExecutions.id),
+      .references(() => runs.id, { onDelete: 'cascade' }),
+    stageExecutionId: uuid('stage_execution_id').references(() => stageExecutions.id, {
+      onDelete: 'cascade',
+    }),
     ts: timestamptz('ts').notNull().defaultNow(),
     type: runEventTypeEnum('type').notNull(),
     payload: jsonb('payload').notNull(),
@@ -128,10 +136,10 @@ export const approvals = pgTable(
     id: uuid('id').primaryKey().defaultRandom(),
     runId: uuid('run_id')
       .notNull()
-      .references(() => runs.id),
+      .references(() => runs.id, { onDelete: 'cascade' }),
     stageExecutionId: uuid('stage_execution_id')
       .notNull()
-      .references(() => stageExecutions.id),
+      .references(() => stageExecutions.id, { onDelete: 'cascade' }),
     decision: approvalDecisionEnum('decision').notNull(),
     // On reject this comment is sent back to the agent.
     comment: text('comment'),

@@ -9,6 +9,11 @@ export type Database = PostgresJsDatabase<typeof schema> & { $client: Sql };
 export interface CreateDbOptions {
   /** Maximum number of pooled connections (postgres.js `max`, default 10). */
   max?: number;
+  /**
+   * Server NOTICE handler (postgres.js `onnotice`, default: `console.log`). The migrator passes a
+   * no-op, because `CREATE ... IF NOT EXISTS` emits a notice on every run.
+   */
+  onNotice?: (notice: postgres.Notice) => void;
 }
 
 export interface DbHandle {
@@ -63,7 +68,10 @@ export function assertDatabaseUrl(url: unknown): asserts url is string {
  */
 export function createDb(url: string, options: CreateDbOptions = {}): DbHandle {
   assertDatabaseUrl(url);
-  const client = postgres(url, { max: options.max ?? 10 });
+  const client = postgres(url, {
+    max: options.max ?? 10,
+    ...(options.onNotice ? { onnotice: options.onNotice } : {}),
+  });
   const db = drizzle({ client, schema });
   return {
     db,
