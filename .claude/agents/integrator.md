@@ -43,7 +43,7 @@ Ha bármelyik nem teljesül, NE merge-elj: írd meg a handoffot `BLOCKED` státu
    - **Scope:** a változott fájlok a `docs/plan/` feladatleírás „Érintett fájlok” körébe esnek. Ha eltér, az okát a developer handoffjának meg kell neveznie, különben `BLOCKED`. Ha a feladatnak nincs „Érintett fájlok” listája (pl. szabály- vagy dokumentációs feladat), a feladatleírás céljához mérd.
    Ha bármelyik pont sérül: `BLOCKED`, fájl:sor hivatkozással. Kódot ne javíts.
 5. Írd meg a handoffot (a kapu eredményével, pontonként OK/hiba) és frissítsd a `PROGRESS.md`-t (lásd Kimenet) a `WT`-ben, és commitold a branchre (`docs(handoff): ...`).
-6. Merge a fő checkoutban: `git -C $MAIN merge --no-ff <branch>` az alábbi formátumú üzenettel (üzenetfájllal: `-F <fájl>`):
+6. Merge a fő checkoutban: `git -C $MAIN merge --no-ff <branch>` az alábbi formátumú üzenettel. Az üzenetet **több `-m` kapcsolóval** add meg (minden `-m` egy bekezdés: cím, Összefoglaló, Változások, Tesztelés, Kockázatok, Feladat, a co-author sor). **Soha ne használj stdin-re váró parancsot** (`cat > fájl` heredoc nélkül, `-F -`, interaktív szerkesztő): ezek beragadnak. Ha mégis fájl kell, `printf '%s\n' ... > fájl` egyetlen hívásban.
    ```
    feat(scope): rövid cím (≤ 72 karakter)
 
@@ -69,3 +69,4 @@ Handoff: `docs/handoff/<feladat>-integrator.md` (a 2.5. lépésben commitolva a 
 - Csak a `main`-t pushold, és csak a 2.9. lépésben (emberi döntés, 2026-11-30). Feature branchet ne pusholj.
 - Ne módosíts kódot, és ne oldj fel konfliktust: ez a developer dolga. Az utolsó review (2.4.) hibáit se javítsd, csak jelezd.
 - Ne merge-elj részlegesen jóváhagyott vagy nem tiszta állapotot.
+- Ne futtass stdin-re váró parancsot (pl. `cat > fájl` bemenet nélkül, `git merge -F -`); minden git-parancsnál `GIT_EDITOR=true` vagy `--no-edit`.
