@@ -1,18 +1,25 @@
 # M0-T7 – integrator
 
-Státusz: CONFLICT
+Státusz: MERGED
 
 ## Összefoglaló
-A `git rebase main` az első commitnál (`1ba69b9`, `build(web): add the Nuxt 3 SPA workspace ...`) konfliktusra futott; a rebase-t megszakítottam (`--abort`), a branch változatlan. Merge nem történt.
-
-## Konfliktusos fájlok
-- `package.json` (gyökér: `runner` script a T6-ból és a `dev` script/workspace-bejegyzések a T7-ből)
-- `bun.lock` (workspace-bejegyzések: `apps/runner` és `apps/web`)
+Az első kísérlet CONFLICT volt (`package.json`, `bun.lock`). A developer feloldotta, a reviewer újra jóváhagyta (`Átnézett commit: 8a429f29a874dd730fdadc9c17212de173aa9202`), ezért a második körben a branch merge-elve lett a `main`-be.
 
 ## Mit csináltam
-- Előfeltételek ellenőrizve: tester és reviewer (Átnézett commit: bece329) `VERDICT: APPROVE`, security nem kötelező a tervben; védett fájl nincs; kódrész 1094+/2- sor (< 1500).
-- A konfliktus miatt nem futottak a tesztek és a merge-kapu.
+- Előfeltételek: reviewer (újra-review, 8a429f2) és tester `VERDICT: APPROVE`; security nem kötelező a tervben; védett fájl nincs; kódrész 1094+/2- sor (< 1500); `MAIN` és `WT` tiszta; `origin/main` őse a `main`-nek.
+- `git rebase main`: a branch már naprakész, konfliktus nincs.
+- Tesztek a worktree-ben: `bun install --frozen-lockfile`, `bun test` (1156 pass, 0 fail), `bun run lint`, `bun run typecheck` mind zöld.
+- `PROGRESS.md` frissítve (T7 kész, következő T5 és T8, halasztott pontok a blokkolók közt).
+
+## Merge-kapu
+- Jóváhagyás óta nincs új kód: OK (a `range-diff` mind az 5 kód-commitra `=`; a nettó kódkülönbség a jóváhagyott hash és a branch között üres).
+- Teszt nem gyengült: OK (nincs skip/only/todo/ts-ignore/any találat, nincs törölt teszt).
+- Nincs titok: OK.
+- Nincs nem odavaló fájl: OK.
+- Scope: OK (`apps/web/`, gyökér `package.json`; az `eslint.config.js` és `bun.lock` változása a developer handoffjában indokolt: a lint kiterjed a `.vue` fájlokra).
+
+## Nyitott kérdések / kockázatok
+- A halasztott pontok a `PROGRESS.md` blokkolói közt (T8 és M1).
 
 ## Következő lépésnek
-- Developer: rebase `main`-re, a `package.json` kézi feloldása (mindkét script megmarad), a `bun.lock` újragenerálása `bun install`-lal, a tesztek újrafuttatása.
-- Utána új reviewer-kör az új `Átnézett commit` hash-sel, majd integrator.
+- T5 és T8.
