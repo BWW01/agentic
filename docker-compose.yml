@@ -1,6 +1,7 @@
-# M0-T3: only the `db` service. The api, web and caddy services are added in T9.
+# AgentStudio stack (M0-T9): db, api, web and caddy. Only caddy is published, on 127.0.0.1:8080.
 # The runner runs on the host (ADR 0002) and reaches Postgres on 127.0.0.1:5432.
-# Values come from the root `.env` (see `.env.example`); nothing secret is written here.
+# Values come from the root `.env` (or `--env-file`), see `.env.example`; nothing secret is
+# written here. Each service receives only the variables listed under its `environment`.
 services:
   db:
     image: postgres:16-alpine
@@ -23,6 +24,82 @@ services:
       timeout: 5s
       retries: 10
       start_period: 10s
+
+  api:
+    build:
+      context: .
+      dockerfile: docker/api.Dockerfile
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    # No `ports`: reachable only through caddy on the compose network.
+    environment:
+      # The db's compose service name; the password must be URL safe (see `.env.example`).
+      DATABASE_URL: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}
+      # All interfaces of the container only; the port is not published.
+      API_HOST: 0.0.0.0
+      API_PORT: '3001'
+      # Interpolated from `.env`: the `"\$argon2id\$…"` line of `bun run hash-password` arrives
+      # with its `$` characters intact (checked in M0-T9, see docs/dev-setup.md).
+      ADMIN_PASSWORD_HASH: ${ADMIN_PASSWORD_HASH:?set ADMIN_PASSWORD_HASH in .env}
+      SESSION_SECRET: ${SESSION_SECRET:?set SESSION_SECRET in .env}
+      COOKIE_SECURE: ${COOKIE_SECURE:-false}
+      # Must keep 127.0.0.1: the healthcheck below requests it.
+      ALLOWED_HOSTS: ${ALLOWED_HOSTS:-localhost 127.0.0.1}
+    healthcheck:
+      # No curl in the image. The timeout is above the api's own 3 s health budget.
+      test:
+        - CMD
+        - bun
+        - -e
+        - "fetch('http://127.0.0.1:3001/health').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ['no-new-privileges:true']
+
+  web:
+    build:
+      context: .
+      dockerfile: docker/web.Dockerfile
+    restart: unless-stopped
+    # No `ports`: reachable only through caddy on the compose network.
+    # Unprivileged and read-only; Caddy's data/config dirs (unused without TLS) go to a tmpfs.
+    user: '65534:65534'
+    environment:
+      XDG_DATA_HOME: /tmp/caddy-data
+      XDG_CONFIG_HOME: /tmp/caddy-config
+    tmpfs: [/tmp]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ['no-new-privileges:true']
+
+  caddy:
+    image: caddy:2.11-alpine
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_healthy
+      web:
+        condition: service_started
+    ports:
+      # The only published port, loopback only (SPEC 5.7). For VPN access see the Caddyfile.
+      - '127.0.0.1:8080:8080'
+    environment:
+      ALLOWED_HOSTS: ${ALLOWED_HOSTS:-localhost 127.0.0.1}
+      XDG_DATA_HOME: /tmp/caddy-data
+      XDG_CONFIG_HOME: /tmp/caddy-config
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+    user: '65534:65534'
+    tmpfs: [/tmp]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ['no-new-privileges:true']
 
 volumes:
   db-data:

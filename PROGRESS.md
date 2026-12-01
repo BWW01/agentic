@@ -1,7 +1,8 @@
 # PROGRESS
 
 ## Aktuális mérföldkő
-M0 – Váz (tervezve: `docs/plan/M0.md`, T1–T9 + T1b, T1c; megvalósítás folyamatban)
+M1 – a következő, tervezése az architect feladata. Az M0 (Váz) KÉSZ: T1–T9 + T1b, T1c; a SPEC 12 elfogadási feltétele végponttól végpontig ellenőrizve (developer és tester).
+Folyamatban (külön): ADR 0011 (DeepInfra) a `feat/model-providers` branchen.
 
 ## Kész
 - Döntések: Tailwind (ADR 0001), runner a hoston + előfizetéses mód alapértelmezetten (ADR 0002), automatikus integráció az integrator agenttel (ADR 0004, felváltja a 0003-at)
@@ -23,11 +24,13 @@ M0 – Váz (tervezve: `docs/plan/M0.md`, T1–T9 + T1b, T1c; megvalósítás fo
 - M0-T8 Login oldal, route guard, kijelentkezés, rendszerállapot-kártya (`feat/web-login-health`): merge-elve (`--no-ff`). Tester, reviewer és security VERDICT: APPROVE. A T7 T8-ra halasztott pontjai lezárva.
 - M0-T3 DB bootstrap: első migráció, migrátor, teszt-DB helper, compose `db` (`feat/db-bootstrap`): merge-elve (`--no-ff`). Tester, reviewer és security VERDICT: APPROVE. Védett fájlok (`migrations/`, `docker-compose.yml`, `.env.example`) az ember előzetes jóváhagyásával (`docs/plan/M0.md` 15. döntés). A generált migráció nem számít a diff-limitbe.
 
+- M0-T9 Compose stack: api/web image-ek, Caddy front proxy, teljes compose, host allowlist, szigorú hash-ellenőrzés, body cap, health pool, migrátor lock (`feat/compose-stack`): merge-elve (`--no-ff`). Tester, reviewer és security VERDICT: APPROVE. Védett fájlok (`docker-compose.yml`, `Caddyfile`, `.env.example`) az ember előzetes jóváhagyásával (`docs/plan/M0.md` 15. döntés). A T5/T6 halasztott pontjai lezárva. **Az M0 mérföldkő kész.**
+
 ## Folyamatban
 - (nincs)
 
 ## Következő feladat
-- Következő: a T9 (`feat/compose-stack`, folyamatban; védett fájlokat érint, az ember előzetesen jóváhagyta, `docs/plan/M0.md` 15. döntés).
+- Az M1 megtervezése (architect). Előtte a lenti „Kis követő feladat (M1 előtt)” lista.
 
 ## Blokkolók / nyitott kérdések
 - Az emberi döntések megszülettek (2026-11-30, lásd `docs/plan/M0.md` vége).
@@ -50,8 +53,8 @@ M0 – Váz (tervezve: `docs/plan/M0.md`, T1–T9 + T1b, T1c; megvalósítás fo
   - 3. találat: csak a kérés-validáció adhat 400-at.
   - 8. találat: process-szintű unhandled error handler.
 - **T3 jegyzet:** LEZÁRVA (`API_HOST` a `.env.example`-ben, `test:db` futtatva a merge után).
-- **T9 jegyzet:** compose-ban `API_HOST=0.0.0.0` a port publikálása nélkül; healthcheck timeout > 3 s; `/health` pool/`statement_timeout` keményítés (6. találat).
-- **M0-T6 halasztott biztonsági pontok** (forrás: `docs/handoff/M0-T6-security.md`):
+- **T9 jegyzet (LEZÁRVA a T9-ben):** compose-ban `API_HOST=0.0.0.0` a port publikálása nélkül; healthcheck timeout > 3 s; `/health` pool/`statement_timeout` keményítés (6. találat).
+- **M0-T6 halasztott biztonsági pontok** (a T9-re szólók LEZÁRVA a T9-ben) (forrás: `docs/handoff/M0-T6-security.md`):
   - T9: a runner SIGTERM-je `bun --filter`-en át nem jut el hozzá; a gyökér script hívja közvetlenül a runnert.
   - T9: az exec stdout-olvasását nem köti a timeout, ha egy unoka-folyamat tartja a pipe-ot.
   - M3, az első SDK-session előtt: a gyerekfolyamat env allowlistje; `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_BASE_URL` és `CLAUDE_CODE_USE_*` eltávolítása (SPEC 7.5 módosítás és ADR kell); rögzített cwd; abszolút `claude` útvonal; process-group kill.
@@ -66,7 +69,7 @@ M0 – Váz (tervezve: `docs/plan/M0.md`, T1–T9 + T1b, T1c; megvalósítás fo
   - M1 (az első Modalt használó feladat elé): Modal fókuszcsapda és háttér-görgetés tiltása; DOM komponensesztek (happy-dom + `@vue/test-utils`), a statikus Modal/Tabs ellenőrzések cseréje.
 
 - **M0-T5 halasztott pontok** (forrás: `docs/handoff/M0-T5-security.md`, `M0-T5-reviewer.md`, `M0-T5-tester.md`, `M0-T5-developer.md`):
-  - **T9, kötelező:**
+  - **T9, kötelező (LEZÁRVA a T9-ben; a kézi böngészős végigkattintás az emberre vár, lásd lent):**
     - Host allowlist az api-ban (`ALLOWED_HOSTS`) és a Caddyben DNS rebinding ellen (`M0-T5-security.md` 1. találat, `M0-T8-security.md` L4);
     - biztonsági fejlécek a Caddyfile-ban: CSP, `frame-ancestors`, nosniff, Referrer-Policy (T8 L3);
     - a hash ellenőrzése indításkor (egy hibás argon2 hash minden loginra 500-at ad);
@@ -92,7 +95,7 @@ M0 – Váz (tervezve: `docs/plan/M0.md`, T1–T9 + T1b, T1c; megvalósítás fo
   - **M2 előtt:** a cookie port-szétválasztása (`__Host-`, dedikált host vagy rövidebb élettartam).
 
 - **M0-T3 halasztott pontok** (forrás: `docs/handoff/M0-T3-reviewer.md`, `M0-T3-security.md`):
-  - **T9:**
+  - **T9 (LEZÁRVA, kivéve: nem-superuser szerepkör és digest-rögzítés, lásd M1):**
     - migrátor advisory lock;
     - a kézi `agent_studio_test` létrehozás dokumentálása meglévő volume-on (az init script csak üres volume-on fut);
     - `POSTGRES_PASSWORD` szinkron, vagy a `DATABASE_URL` összeállítása a compose-ban;
@@ -107,3 +110,24 @@ M0 – Váz (tervezve: `docs/plan/M0.md`, T1–T9 + T1b, T1c; megvalósítás fo
     - run nélküli job: no-op;
     - a törlő API kezelje a pending jobokat;
     - a `WORKSPACE_ROOTS` elválasztójának eldöntése.
+
+- **M0-T9 halasztott pontok** (forrás: `docs/handoff/M0-T9-security.md`, `M0-T9-reviewer.md`, `M0-T9-developer.md`):
+  - **Kis követő feladat, M1 előtt:**
+    - host middleware: érvénytelen port vagy hiányzó Host esetén a `new URL` kivételt dob (500 és log-áradat); try/catch -> 403 és nyers-socket teszt (T9 security L1);
+    - az api mindig engedje a literális loopback IP-ket;
+    - `no-floating-promises` lint;
+    - csak-`parseJsonBody` lint szabály;
+    - a UI 5 s-enként pollol (a runner-kiesés legrosszabb esetben kb. 25 s alatt derül ki, ismert eltérés a terv 15 s-ától);
+    - `dev-setup` jegyzet: kitöltött `.env` mellett a sima `bun test` futtatja és csonkolja a teszt-DB-t.
+  - **M1:**
+    - nem-superuser DB szerepkör;
+    - image-ek rögzítése digesttel (T9 security L2);
+    - a compose hálózatok szétválasztása edge és backend részre (L3);
+    - a `.dockerignore` allowlist szűkítése (L4);
+    - `CHANGE_ME` helyett üres értékek az `.env.example`-ben;
+    - cookie port-szétválasztás jegyzet;
+    - eldöntendő, mit mutat a `/health` bejelentkezés nélkül;
+    - opcionális COOP/CORP/Permissions-Policy fejlécek;
+    - `USER` a web image-ben;
+    - időkorlát a migrációs lockra.
+  - **Az ember:** kézi böngészős végigkattintás a `http://localhost:8080` címen (login, állapotkártya, runner-leállt üzenet).

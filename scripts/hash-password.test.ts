@@ -81,4 +81,34 @@ describe('hash-password', () => {
     expect(await child.exited).toBe(1);
     expect(await new Response(child.stdout).text()).toBe('');
   });
+
+  // A real terminal (util-linux `script` allocates a pty): the recommended, hidden prompt.
+  test.skipIf(Bun.which('script') === null)(
+    'TTY prompt: asks twice without echo and prints a verifiable hash',
+    async () => {
+      const command = `${process.execPath} --no-env-file ${SCRIPT}`;
+      const child = Bun.spawn(['script', '-qec', command, '/dev/null'], {
+        env: { PATH: process.env.PATH ?? '', HOME: '/fake-home' },
+        stdin: 'pipe',
+        stdout: 'pipe',
+        stderr: 'pipe',
+      });
+      // Once for each prompt (`Jelszó: `, `Jelszó újra: `).
+      for (let i = 0; i < 2; i += 1) {
+        await Bun.sleep(1000);
+        child.stdin.write(`${FAKE_PW}\r`);
+        await child.stdin.flush();
+      }
+      await Bun.sleep(1500);
+      await child.stdin.end();
+      expect(await child.exited).toBe(0);
+      const output = await new Response(child.stdout).text();
+      expect(output).toContain('Jelszó újra: ');
+      expect(output).not.toContain(FAKE_PW);
+      const line = /ADMIN_PASSWORD_HASH="[^"\r\n]+"/.exec(output)?.[0] ?? '';
+      const loaded = await loadWithBun(line);
+      expect(await Bun.password.verify(FAKE_PW, loaded)).toBe(true);
+    },
+    20_000,
+  );
 });

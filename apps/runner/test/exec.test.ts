@@ -40,6 +40,23 @@ describe('runCommand (Bun.spawn)', () => {
     expect(Date.now() - started).toBeLessThan(5_000);
   });
 
+  test('the timeout also ends a stdout read held open by a detached grandchild', async () => {
+    // The child exits at once; its grandchild inherits stdout and keeps it open for 5 s.
+    const grandchild = `setTimeout(() => {}, 5000)`;
+    const script = `
+      const { spawn } = require('node:child_process');
+      spawn(process.execPath, ['-e', ${JSON.stringify(grandchild)}], {
+        detached: true,
+        stdio: ['ignore', 'inherit', 'ignore'],
+      }).unref();
+      process.stdout.write('partial');
+    `;
+    const started = Date.now();
+    const result = await runCommand([BUN, '-e', script], { env: ENV, timeoutMs: 500 });
+    expect(result).toEqual({ exitCode: null, stdout: '', timedOut: true });
+    expect(Date.now() - started).toBeLessThan(3_000);
+  }, 10_000);
+
   test('an abort signal kills the process (exit code null)', async () => {
     const controller = new AbortController();
     const pending = runCommand([BUN, '-e', 'setTimeout(() => {}, 60_000)'], {

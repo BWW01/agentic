@@ -1,0 +1,51 @@
+# AgentStudio front proxy (M0-T9, ADR 0007): the only service with a published port.
+#
+# Access: localhost/VPN only (SPEC 5.7). There is no TLS and no public domain. docker-compose.yml
+# publishes this listener on 127.0.0.1:8080 only, so it is not reachable from the network.
+# To reach it over a VPN instead:
+#   1. publish on the VPN interface address only, e.g. `ports: ['10.8.0.2:8080:8080']`
+#      (never `0.0.0.0` or a bare `8080:8080`);
+#   2. add the host name used in the browser to ALLOWED_HOSTS in `.env`,
+#      e.g. ALLOWED_HOSTS="localhost 127.0.0.1 agentstudio.vpn";
+#   3. behind HTTPS only, set COOKIE_SECURE=true.
+#
+# Routing: /api/* -> api:3001 with the /api prefix stripped (`/api/health` -> `/health`),
+# everything else -> the static web container. Same origin, so no CORS.
+{
+	admin off
+	persist_config off
+	auto_https off
+}
+
+:8080 {
+	# Security headers on every response (M0-T8 security L3). `defer` applies them after the
+	# upstream headers are written; `?` sets the strict CSP only where the upstream has none
+	# (the api's JSON). The web container sends its own page CSP with the inline-script hashes.
+	header {
+		defer
+		X-Content-Type-Options nosniff
+		Referrer-Policy no-referrer
+		X-Frame-Options DENY
+		?Content-Security-Policy "default-src 'none'; frame-ancestors 'none'; base-uri 'none'"
+		-Server
+	}
+
+	# DNS rebinding guard (M0-T5 security 1.): only the configured host names (space separated,
+	# the same ALLOWED_HOSTS value the api checks). Any other Host header gets 403.
+	@allowed host {$ALLOWED_HOSTS:localhost 127.0.0.1}
+
+	handle @allowed {
+		handle_path /api/* {
+			reverse_proxy api:3001
+		}
+		handle {
+			reverse_proxy web:8080
+		}
+	}
+
+	handle {
+		respond "Forbidden host" 403 {
+			close
+		}
+	}
+}

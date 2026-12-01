@@ -1,0 +1,26 @@
+# Allowlist build context (M0-T9): only what the api and web images need. Never `.env`,
+# credentials, `.git`, `node_modules` or local build output.
+*
+!package.json
+!bun.lock
+!tsconfig.base.json
+!apps/*/package.json
+!apps/api/src
+!apps/web
+!packages/*/package.json
+!packages/*/src
+!packages/db/migrations
+!scripts/csp-header.ts
+!docker/web/Caddyfile
+
+# Re-excluded inside the allowed paths.
+**/.env
+**/.env.*
+**/*.pem
+**/*.key
+**/credentials*.json
+**/node_modules
+**/.nuxt
+**/.output
+**/.data
+**/test

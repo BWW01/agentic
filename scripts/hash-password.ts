@@ -25,27 +25,38 @@ export function checkPassword(password: string): string | null {
   return null;
 }
 
-/** Reads one line from the terminal without echoing it. */
+/**
+ * Reads one line from the terminal without echoing it. A `data` listener, not `for await`:
+ * leaving a `for await` loop early destroys stdin, so the second prompt failed with "The
+ * operation was aborted" (found in the M0-T9 TTY check).
+ */
 async function promptHidden(label: string): Promise<string> {
   process.stderr.write(label);
   const stdin = process.stdin;
-  stdin.setRawMode(true);
-  stdin.resume();
+  const { promise, resolve } = Promise.withResolvers<string>();
   let value = '';
-  try {
-    for await (const chunk of stdin) {
-      for (const char of String(chunk)) {
-        if (char === '\u0003') {
-          process.stderr.write('\n');
-          process.exit(130);
-        }
-        if (char === '\r' || char === '\n') return value;
-        if (char === '\u007f' || char === '\b') value = value.slice(0, -1);
-        else value += char;
+  const onData = (chunk: Buffer | string) => {
+    for (const char of String(chunk)) {
+      if (char === '\u0003') {
+        stdin.setRawMode(false);
+        process.stderr.write('\n');
+        process.exit(130);
       }
+      if (char === '\r' || char === '\n') return resolve(value);
+      if (char === '\u007f' || char === '\b') value = value.slice(0, -1);
+      else value += char;
     }
-    return value;
+  };
+  const onEnd = () => resolve(value);
+  stdin.setRawMode(true);
+  stdin.on('data', onData);
+  stdin.once('end', onEnd);
+  stdin.resume();
+  try {
+    return await promise;
   } finally {
+    stdin.off('data', onData);
+    stdin.off('end', onEnd);
     stdin.setRawMode(false);
     stdin.pause();
     process.stderr.write('\n');

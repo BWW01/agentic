@@ -1,4 +1,5 @@
 import { join } from 'node:path';
+import { sql } from 'drizzle-orm';
 import { migrate } from 'drizzle-orm/postgres-js/migrator';
 import { createDb } from './client.ts';
 import type { Database } from './client.ts';
@@ -17,11 +18,26 @@ export async function applyMigrations(db: Database): Promise<void> {
 /** Swallows server notices (e.g. "schema drizzle already exists, skipping"). */
 export const ignoreNotice = (): void => {};
 
-/** `applyMigrations` on a short-lived single-connection pool. */
+/**
+ * Session-level advisory lock key held while migrating (an arbitrary constant, unique to this
+ * app). The api container migrates at startup and `bun run db:migrate` may run on the host at
+ * the same time; the drizzle migrator itself takes no lock, so two runs could both apply a
+ * pending migration.
+ */
+export const MIGRATION_LOCK_KEY = 72_093_001;
+
+/**
+ * `applyMigrations` on a short-lived single-connection pool, serialized with
+ * `pg_advisory_lock`. With `max: 1` every query (lock, migration transaction, unlock) runs on
+ * the same connection, so the session lock covers the whole run; closing the connection
+ * releases it even if the unlock is never reached.
+ */
 export async function runMigrations(url: string): Promise<void> {
   const handle = createDb(url, { max: 1, onNotice: ignoreNotice });
   try {
+    await handle.db.execute(sql`select pg_advisory_lock(${MIGRATION_LOCK_KEY}::bigint)`);
     await applyMigrations(handle.db);
+    await handle.db.execute(sql`select pg_advisory_unlock(${MIGRATION_LOCK_KEY}::bigint)`);
   } finally {
     await handle.close();
   }

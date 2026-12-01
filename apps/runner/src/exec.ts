@@ -30,6 +30,8 @@ export type CommandRunner = (
 /** Larger output kills the process: `claude auth status` prints well under 1 KiB. */
 export const MAX_COMMAND_OUTPUT_BYTES = 1024 * 1024;
 
+const TIMED_OUT = Symbol('timed out');
+
 /** The {@link CommandRunner} on `Bun.spawn`. */
 export const runCommand: CommandRunner = async (argv, { env, timeoutMs, signal }) => {
   // Throws synchronously (code `ENOENT`) when the executable is not on the PATH of `env`.
@@ -42,20 +44,27 @@ export const runCommand: CommandRunner = async (argv, { env, timeoutMs, signal }
     maxBuffer: MAX_COMMAND_OUTPUT_BYTES,
     ...(signal === undefined ? {} : { signal }),
   });
-  let timedOut = false;
+  // Resolved by the timer: it also ends a stdout read that a grandchild keeps open after the
+  // child itself has exited (M0-T6 security finding 3).
+  const { promise: deadline, resolve: expire } = Promise.withResolvers<typeof TIMED_OUT>();
   const timer = setTimeout(() => {
-    timedOut = true;
     proc.kill('SIGKILL');
+    expire(TIMED_OUT);
   }, timeoutMs);
+  const stdout = new Response(proc.stdout).text();
   try {
-    const stdout = new Response(proc.stdout).text();
-    const exitCode = await proc.exited;
-    if (timedOut) {
-      // A grandchild may still hold the pipe open: do not wait for the rest of the output.
+    const exitCode = await Promise.race([proc.exited, deadline]);
+    const output = exitCode === TIMED_OUT ? TIMED_OUT : await Promise.race([stdout, deadline]);
+    if (exitCode === TIMED_OUT || output === TIMED_OUT) {
+      // Do not wait for the rest of the output (a grandchild may still hold the pipe open).
       stdout.catch(() => {});
       return { exitCode: null, stdout: '', timedOut: true };
     }
-    return { exitCode: proc.signalCode === null ? exitCode : null, stdout: await stdout, timedOut };
+    return {
+      exitCode: proc.signalCode === null ? exitCode : null,
+      stdout: output,
+      timedOut: false,
+    };
   } finally {
     clearTimeout(timer);
   }

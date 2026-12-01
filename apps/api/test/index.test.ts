@@ -42,7 +42,78 @@ async function waitForHealth(port: number): Promise<Response> {
   }
 }
 
+/** Sends raw HTTP/1.1 bytes (a forged `Host`, a declared length) and returns the response. */
+async function rawRequest(port: number, head: string): Promise<string> {
+  const { promise, resolve } = Promise.withResolvers<string>();
+  let received = '';
+  const socket = await Bun.connect({
+    hostname: '127.0.0.1',
+    port,
+    socket: {
+      data(_socket, chunk) {
+        received += chunk.toString();
+      },
+      close() {
+        resolve(received);
+      },
+      error() {
+        resolve(received);
+      },
+    },
+  });
+  socket.write(head);
+  const timer = setTimeout(() => socket.end(), 2000);
+  const response = await promise;
+  clearTimeout(timer);
+  return response;
+}
+
 describe('api entry point', () => {
+  test('a bogus argon2 hash stops the api and names only the variable', async () => {
+    const bogus = '$argon2id$v=19$m=65536,t=2,p=1$c3ludGhldGljLXB3$aGFzaA';
+    const child = spawnApi({
+      DATABASE_URL: `postgres://app:${SYNTHETIC_PW}@127.0.0.1:1/agent_studio`,
+      ADMIN_PASSWORD_HASH: bogus,
+    });
+    expect(await child.exited).toBe(1);
+    const output =
+      (await new Response(child.stdout).text()) + (await new Response(child.stderr).text());
+    expect(output).toContain('invalid environment: ADMIN_PASSWORD_HASH');
+    expect(output).not.toContain('c3ludGhldGljLXB3');
+    expect(output).not.toContain('$argon2id$v=19');
+    expect(output).not.toContain(SYNTHETIC_PW);
+  }, 15_000);
+
+  test('the real server refuses a foreign Host and caps declared bodies (Bun limit)', async () => {
+    const port = await freePort();
+    const child = spawnApi({
+      DATABASE_URL: `postgres://app:${SYNTHETIC_PW}@127.0.0.1:1/agent_studio`,
+      API_PORT: String(port),
+      ALLOWED_HOSTS: 'agentstudio.vpn',
+    });
+    try {
+      await waitForHealth(port).catch(() => undefined);
+      const close = 'Connection: close\r\n\r\n';
+      const foreign = await rawRequest(port, `GET /health HTTP/1.1\r\nHost: 127.0.0.1\r\n${close}`);
+      expect(foreign).toStartWith('HTTP/1.1 403');
+      const allowed = `Host: agentstudio.vpn:${port}\r\n`;
+      const health = await rawRequest(port, `GET /health HTTP/1.1\r\n${allowed}${close}`);
+      expect(health).toStartWith('HTTP/1.1 503');
+      // 1.5 MiB declared: the app's own limit answers in the API format.
+      const login = `POST /auth/login HTTP/1.1\r\n${allowed}Content-Type: application/json\r\n`;
+      const appLimit = await rawRequest(port, `${login}Content-Length: 1572864\r\n${close}`);
+      expect(appLimit).toStartWith('HTTP/1.1 413');
+      expect(appLimit).toContain('PAYLOAD_TOO_LARGE');
+      // 3 MiB declared: Bun's `maxRequestBodySize` rejects it before the app runs.
+      const bunLimit = await rawRequest(port, `${login}Content-Length: 3145728\r\n${close}`);
+      expect(bunLimit).toStartWith('HTTP/1.1 413');
+      expect(bunLimit).not.toContain('PAYLOAD_TOO_LARGE');
+    } finally {
+      child.kill('SIGTERM');
+    }
+    expect(await child.exited).toBe(0);
+  }, 20_000);
+
   test('invalid env: exits with 1 and names the variables without their values', async () => {
     const child = spawnApi({
       DATABASE_URL: `mysql://root:${SYNTHETIC_PW}@db/app`,
