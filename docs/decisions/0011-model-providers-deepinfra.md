@@ -294,3 +294,8 @@ A T3 `0000_init` migrációja után a következő migráció (a sorszámot a dri
 - [C6] Agent SDK – TypeScript reference (`env`, `model`, `settingSources`, `pathToClaudeCodeExecutable`): https://code.claude.com/docs/en/agent-sdk/typescript
 - [C7] Agent SDK – Overview (licenc, claude.ai-login megkötés): https://code.claude.com/docs/en/agent-sdk/overview
 - [C8] Claude Code – Model configuration: https://code.claude.com/docs/en/model-config
+
+## Emberi döntések (2026-12-01)
+- **Adatkezelés:** a `deepinfra` mód elfogadható, ha a projekt beállításánál egyértelmű figyelmeztetés jelzi, hogy a workspace tartalma a DeepInfrához kerül; projektenként dönthető el.
+- **Nem támogatott út:** az Agent SDK DeepInfra Anthropic-végpontra irányítása saját felelősségre vállalt; rögzített SDK-verzió és minden SDK-frissítés után kézi DeepInfra-próba kötelező.
+- **Próba-kulcs:** van DeepInfra-fiók; az ember az M3-as kapupróbához (MP0) ad kulcsot, amelyet csak a runner környezetében használunk, sehova nem írunk le.
