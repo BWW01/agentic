@@ -84,3 +84,10 @@ A gépen nincs `node`. Minden új script `bunx --bun`-nal fut: `nuxi dev`, `nuxi
 ## Javítás a fejlesztés után (dev szerver host)
 - Orchestrator-döntés (2026-11-30): a Nuxt dev szerver csak `127.0.0.1`-en figyel (`devServer.host`, `apps/web/nuxt.config.ts`), az api `API_HOST` alapértékével összhangban (SPEC 5.7). WSL2 alatt a Windows böngésző a localhost-továbbítás miatt eléri; ha mégsem, mirrored WSL-hálózat vagy helyi `--host` felülírás.
 - A fejlesztő a módosítást elkészítette, de a commit előtt leállt; az orchestrator commitolta, miután a `bun test`, `bun run lint` és `bun run typecheck` zöld lett a worktree-ben.
+
+## Konfliktusfeloldás (rebase a T6/T5a után)
+`git rebase main` (main = `72408bd`, benne a T6 és a T5a). Csak az első commitnál (`build(web): add the Nuxt 3 SPA workspace ...`) volt konfliktus, a többi 7 commit tisztán ráment.
+- `package.json` (gyökér): kézzel oldottam fel, mindkét oldal megmaradt. A T6 `runner` scriptje (`bun --filter @agent-studio/runner start`) változatlan, a `dev` a T7 szerinti (api + web), az `eslint-plugin-vue` devDependency is a T7-ből jön. A `lint` és a `typecheck` scriptnek nem volt konfliktusa (a T7 ezeket nem módosította), így maradt a main szerinti változat. A main-hez képest a diff: `dev` + `eslint-plugin-vue`.
+- `bun.lock`: nem kézzel mergeltem. A T7 oldalát vettem (`--theirs`), majd `bun install`-lal újrageneráltam. A workspace-ek között ott van az `apps/runner` és az `apps/web` is. Szkripttel ellenőriztem a main lockfile-jához képest: egy csomag sem tűnt el, és nem jött be olyan új csomag, ami ne lett volna a T7 eredeti lockfile-jában. Egyetlen eltérés van: a hoistolt `source-map` 0.6.1-ről 0.8.0-ra vált (a Nuxt-függőségek miatt, ugyanígy volt a T7 eredeti lockfile-jában). A `source-map-support` továbbra is 0.6.1-et kap (`source-map-support/source-map`).
+- Ellenőrzés a rebase után: `bun install --frozen-lockfile` (nincs változás), `bun test` (1156 pass / 7 skip / 1 todo / 0 fail), `bun run lint`, `bun run typecheck` (shared, web, runner, api) és `bun run generate` (`apps/web`) mind zöld.
+- Új reviewer-kör szükséges az új HEAD-re.
