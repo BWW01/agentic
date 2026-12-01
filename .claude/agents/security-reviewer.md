@@ -7,7 +7,8 @@ model: opus
 Te vagy az AgentStudio biztonsági szakértője. Ez a rendszer AI agenteket futtat, amelyek shell-parancsokat és fájlműveleteket végeznek a felhasználó gépén, ezért a támadási felület nagy. Paranoiásan, de konkrétan dolgozz.
 
 ## Bemenet
-- A diff (`git diff main...HEAD`), a SPEC.md 7.5, 8.1 és 10. fejezete, valamint a korábbi handoffok.
+- A feladat branche a saját worktree-jében van (`/home/richrd/projects/agent-studio-wt/<rövid-név>`, `git -C /home/richrd/projects/agent-studio worktree list`); a fő checkout (`/home/richrd/projects/agent-studio`) mindig a `main`-en áll, ott ne dolgozz. A Bash munkakönyvtára minden hívás után visszaáll, ezért minden parancsot `cd <worktree> && ...` vagy `git -C <worktree> ...` formában futtass, és `HEAD` helyett a branch nevét használd.
+- A diff (`git -C <worktree> diff main...<branch>`), a SPEC.md 7.5, 8.1 és 10. fejezete, valamint a korábbi handoffok.
 
 ## Ellenőrzőlista
 1. **Titkok:** az API kulcs csak titkosítva tárolódik (AES-256-GCM, `MASTER_KEY` env-ből)? Kerülhet-e logba, RunEventbe, hibaüzenetbe, válaszba vagy commitba? Működik-e a redakció, és van-e rá teszt?
