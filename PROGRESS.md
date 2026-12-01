@@ -2,7 +2,7 @@
 
 ## Aktuális mérföldkő
 M1 – a következő, tervezése az architect feladata. Az M0 (Váz) KÉSZ: T1–T9 + T1b, T1c; a SPEC 12 elfogadási feltétele végponttól végpontig ellenőrizve (developer és tester).
-Folyamatban (külön): ADR 0011 (DeepInfra) a `feat/model-providers` branchen.
+Az ADR 0011 (DeepInfra modell-providerek) elfogadott terv; az M1 tervezésénél be kell vonni (lásd Következő feladat).
 
 ## Kész
 - Döntések: Tailwind (ADR 0001), runner a hoston + előfizetéses mód alapértelmezetten (ADR 0002), automatikus integráció az integrator agenttel (ADR 0004, felváltja a 0003-at)
@@ -25,12 +25,20 @@ Folyamatban (külön): ADR 0011 (DeepInfra) a `feat/model-providers` branchen.
 - M0-T3 DB bootstrap: első migráció, migrátor, teszt-DB helper, compose `db` (`feat/db-bootstrap`): merge-elve (`--no-ff`). Tester, reviewer és security VERDICT: APPROVE. Védett fájlok (`migrations/`, `docker-compose.yml`, `.env.example`) az ember előzetes jóváhagyásával (`docs/plan/M0.md` 15. döntés). A generált migráció nem számít a diff-limitbe.
 
 - M0-T9 Compose stack: api/web image-ek, Caddy front proxy, teljes compose, host allowlist, szigorú hash-ellenőrzés, body cap, health pool, migrátor lock (`feat/compose-stack`): merge-elve (`--no-ff`). Tester, reviewer és security VERDICT: APPROVE. Védett fájlok (`docker-compose.yml`, `Caddyfile`, `.env.example`) az ember előzetes jóváhagyásával (`docs/plan/M0.md` 15. döntés). A T5/T6 halasztott pontjai lezárva. **Az M0 mérföldkő kész.**
+- ADR 0011 DeepInfra modell-providerek (`feat/model-providers`): elfogadott terv, csak dokumentáció (ADR + SPEC `[ADR 0011]` jelölésű módosítások), kód nincs. Reviewer és security újra-review után VERDICT: APPROVE. A `deepinfra` mód engedélyezése az M3-MP0 spike-hoz kötött, amit az ember a saját kulcsával futtat.
 
 ## Folyamatban
 - (nincs)
 
 ## Következő feladat
 - Az M1 megtervezése (architect). Előtte a lenti „Kis követő feladat (M1 előtt)” lista.
+- **Az M1 tervezőjének be kell vennie az ADR 0011 (`docs/decisions/0011-model-providers-deepinfra.md`) feladatait:** MP1 (séma + migráció, védett fájl, emberi jóváhagyás kell), MP2a (credentials API + AES segéd), MP2b (UI), MP3 (modell-lista + agent model mező).
+- **ADR 0011 halasztott, nem blokkoló review-pontok** (forrás: `docs/handoff/model-providers-reviewer.md`, `model-providers-security.md`):
+  - M2-MP4: az figyelmeztető szövegben nevezze meg az SSH és a felhő (cloud) credentialeket is;
+  - M3-MP0 spike: legyen benne managed-settings ellenőrzés;
+  - a health-check env nem azonos az előfizetéses móddal (külön kezelendő);
+  - a tiltott-fájl ellenőrzés és a CLI saját `settings.json`-írása ütközhet: egyeztetendő;
+  - M3-MP5 szétbontandó kisebb feladatokra.
 
 ## Blokkolók / nyitott kérdések
 - Az emberi döntések megszülettek (2026-11-30, lásd `docs/plan/M0.md` vége).
