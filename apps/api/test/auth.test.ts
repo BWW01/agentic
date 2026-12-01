@@ -194,7 +194,9 @@ describe('sessions', () => {
     const forged = [
       `as_session=${token}`, // unsigned
       `as_session=${encodeURIComponent(flipped(value, 0))}`, // token changed
-      `as_session=${encodeURIComponent(flipped(value, value.length - 2))}`, // signature changed
+      // signature changed: flip a char in the middle of the base64 HMAC, not the last data char,
+      // whose low bits are padding and may decode to the same bytes (flaky).
+      `as_session=${encodeURIComponent(flipped(value, value.lastIndexOf('.') + 10))}`, // signature changed
       signedSessionCookie(token, 'fake-other-secret-t5-0123456789abcdef'), // other key
       signedSessionCookie('x'.repeat(43)), // valid signature, unknown token
       signedSessionCookie(''),
