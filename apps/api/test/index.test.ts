@@ -94,8 +94,14 @@ describe('api entry point', () => {
     try {
       await waitForHealth(port).catch(() => undefined);
       const close = 'Connection: close\r\n\r\n';
-      const foreign = await rawRequest(port, `GET /health HTTP/1.1\r\nHost: 127.0.0.1\r\n${close}`);
+      const foreign = await rawRequest(port, `GET /health HTTP/1.1\r\nHost: localhost\r\n${close}`);
       expect(foreign).toStartWith('HTTP/1.1 403');
+      // Literal loopback is always allowed by the api (DNS rebinding cannot produce it).
+      const loopback = await rawRequest(
+        port,
+        `GET /health HTTP/1.1\r\nHost: 127.0.0.1\r\n${close}`,
+      );
+      expect(loopback).toStartWith('HTTP/1.1 503');
       const allowed = `Host: agentstudio.vpn:${port}\r\n`;
       const health = await rawRequest(port, `GET /health HTTP/1.1\r\n${allowed}${close}`);
       expect(health).toStartWith('HTTP/1.1 503');
