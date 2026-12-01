@@ -1,13 +1,15 @@
 // Pure helpers only: this directory is unit-tested with `bun test`, so no Nuxt or Vue imports.
 import { CLIENT_ERROR_CODES, isApiError } from './api-client';
 
-// TODO(T5): client-side copy of the T5 auth contract (docs/plan/M0.md T5). Replace these with
-// the schemas of `@agent-studio/shared` (src/auth.ts, T5) once T5 is merged.
+// Client-side copy of the auth contract in `@agent-studio/shared` (src/auth.ts, errors.ts): this
+// directory may only import itself (test/pure-utils.test.ts), so the shared Zod schemas cannot
+// be used here. test/auth-contract.test.ts checks at compile time that the copy stays
+// assignable to the shared types.
 /** `POST /auth/login` body. */
 export interface LoginRequest {
   password: string;
 }
-/** `GET /auth/me` 200 body. */
+/** `GET /auth/me` 200 body (the shared `AuthStatus`, narrowed to a live session). */
 export interface MeResponse {
   authenticated: true;
 }
