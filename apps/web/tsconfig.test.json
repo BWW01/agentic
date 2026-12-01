@@ -1,0 +1,5 @@
+{
+  // The `bun test` unit tests and the pure helpers they import (no Nuxt types needed).
+  "extends": "../../tsconfig.base.json",
+  "include": ["test/**/*.ts", "utils/**/*.ts"]
+}

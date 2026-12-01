@@ -16,17 +16,18 @@ M0 – Váz (tervezve: `docs/plan/M0.md`, T1–T9 + T1b, T1c; megvalósítás fo
 - Szabály-merge: worktree-helyek a reviewer/security/tester szabályokban és szigorúbb orchestrator-push feltételek (`feat/agent-locations`). Csak szabályok, kód nincs.
 - M0-T6 Runner heartbeat és `claude auth` ellenőrzés (`feat/runner-heartbeat`): merge-elve (`--no-ff`). Tester, reviewer és security VERDICT: APPROVE.
 - M0-T5a API hibakezelés és redakció keményítése (`feat/api-hardening`): merge-elve (`--no-ff`). Tester, reviewer és security VERDICT: APPROVE.
+- M0-T7 Web shell: Nuxt 3 SPA, Tailwind, magyar layout, saját UI komponensek (`feat/web-shell`): merge-elve (`--no-ff`). Tester és reviewer (újra-review a rebase után) VERDICT: APPROVE.
 
 ## Folyamatban
 - (nincs)
 
 ## Következő feladat
-- Következő: T5. Sorrend: T5 → T6 → T7 → T8 → T9 (ember jóváhagy)
-- A T3 (`feat/db-bootstrap`, védett fájlok) a T2 után bármikor jöhet, emberi jóváhagyással.
+- Következő: T5 és T8 (ember jóváhagy). Utána T9.
+- A T3 (`feat/db-bootstrap`, védett fájlok) az ember séma-döntéseire vár.
 
 ## Blokkolók / nyitott kérdések
 - Az emberi döntések megszülettek (2026-11-30, lásd `docs/plan/M0.md` vége).
-- A Docker nem érhető el a WSL-ben: a T3 DB-s ellenőrzéséhez és a T9-hez kell.
+- A Docker már működik (a T3 DB-s ellenőrzéséhez és a T9-hez használható).
 - **M3 tervezéskor kötelező** (forrás: `docs/handoff/M0-T1b-security.md` 2. és 5., `docs/handoff/M0-T1b-reviewer.md` 1–3.):
   - a redaktor (`packages/shared/src/redact.ts`) legyen fail-closed a nem plain objektumokra (osztálypéldány, `toJSON`, Error, Buffer);
   - szabad szövegű titok-minták felismerése (`KEY=value`/`key: value` érzékeny kulcsnevekre, `Bearer …`, `.env`-tartalom a tool-kimenetben);
@@ -56,3 +57,6 @@ M0 – Váz (tervezve: `docs/plan/M0.md`, T1–T9 + T1b, T1c; megvalósítás fo
   - T9: Bun `maxRequestBodySize`.
   - M1: útvonalankénti törzs-limit az import/export végpontokra.
   - M3 előtt: megmaradt redakciós hézagok (többes számok, `*_ROTATED`/`*_LEGACY`, `passcode`/`otpCode`/`pinCode`, `session_id`, `SMTPPASS`); a duplikált redakciós tesztek összevonása.
+- **M0-T7 halasztott pontok** (forrás: `docs/handoff/M0-T7-reviewer.md`):
+  - T8: az api-kliens a nem SPEC-formátumú, nem JSON hibákat (pl. proxy 503) tipizált hibává alakítsa, unit teszttel; `./health` alútvonal-export a `@agent-studio/shared`-ben; `inheritAttrs: false` + `v-bind="$attrs"` a mezőkomponenseken (`Input`, `Select`, `Textarea`); `.data` a `.gitignore`-ba.
+  - M1 (az első Modalt használó feladat elé): Modal fókuszcsapda és háttér-görgetés tiltása; DOM komponensesztek (happy-dom + `@vue/test-utils`), a statikus Modal/Tabs ellenőrzések cseréje.
