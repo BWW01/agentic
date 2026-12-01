@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { fileURLToPath } from 'node:url';
 import { healthResponseSchema } from '@agent-studio/shared';
+import { FAKE_PASSWORD_HASH, FAKE_SESSION_SECRET } from './helpers.ts';
 
 // Starts the real entry point as a child process. `--no-env-file` and an explicit env make it
 // independent of any `.env`; the DB URL points at a refused loopback port (no database needed).
@@ -9,7 +10,14 @@ const SYNTHETIC_PW = 'synthetic-pw-000';
 
 function spawnApi(env: Record<string, string>) {
   return Bun.spawn([process.execPath, '--no-env-file', ENTRY], {
-    env: { PATH: process.env.PATH ?? '', HOME: process.env.HOME ?? '', LOG_LEVEL: 'info', ...env },
+    env: {
+      PATH: process.env.PATH ?? '',
+      HOME: process.env.HOME ?? '',
+      LOG_LEVEL: 'info',
+      ADMIN_PASSWORD_HASH: FAKE_PASSWORD_HASH,
+      SESSION_SECRET: FAKE_SESSION_SECRET,
+      ...env,
+    },
     stdout: 'pipe',
     stderr: 'pipe',
   });
@@ -79,9 +87,10 @@ describe('api entry point', () => {
       const res = await waitForHealth(port);
       expect(res.status).toBe(503);
       expect(healthResponseSchema.parse(await res.json()).status).toBe('down');
-      const notFound = await fetch(`http://127.0.0.1:${port}/nope`);
-      expect(notFound.status).toBe(404);
-      expect(await notFound.json()).toMatchObject({ error: { code: 'NOT_FOUND' } });
+      // Default deny: an unknown route without a session is 401, not 404.
+      const denied = await fetch(`http://127.0.0.1:${port}/nope`);
+      expect(denied.status).toBe(401);
+      expect(await denied.json()).toMatchObject({ error: { code: 'UNAUTHENTICATED' } });
     } finally {
       child.kill('SIGTERM');
     }

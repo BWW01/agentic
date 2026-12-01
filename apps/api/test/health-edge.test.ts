@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { createApp } from '../src/app.ts';
 import type { HealthRepository } from '../src/health/repository.ts';
-import { fakeHealthRepository, memoryLogger } from './helpers.ts';
+import { fakeHealthRepository, memoryLogger, testAuth, withSession } from './helpers.ts';
 
 const DB_NOW = new Date('2026-11-30T12:00:00.000Z');
 const AUTH = {
@@ -12,7 +12,12 @@ const AUTH = {
 };
 
 async function health(repo: HealthRepository, clock: () => Date = () => DB_NOW) {
-  const app = createApp({ healthRepository: repo, logger: memoryLogger().logger, clock });
+  const app = createApp({
+    healthRepository: repo,
+    auth: testAuth().auth,
+    logger: memoryLogger().logger,
+    clock,
+  });
   const res = await app.request('/health');
   return { res, body: (await res.json()) as Record<string, any> }; // eslint-disable-line @typescript-eslint/no-explicit-any -- test-only loose JSON
 }
@@ -59,9 +64,13 @@ describe('GET /health edge cases (QA)', () => {
   // hardening.test.ts for the 400 path): still no parser text in the response or the log.
   test('malformed JSON read with c.req.json() never leaks the parser text', async () => {
     const mem = memoryLogger();
-    const app = createApp({ healthRepository: fakeHealthRepository({}), logger: mem.logger });
+    const { auth, cookie } = testAuth();
+    const app = createApp({ healthRepository: fakeHealthRepository({}), auth, logger: mem.logger });
     app.post('/probe', async (c) => c.json(await c.req.json()));
-    const res = await app.request('/probe', { method: 'POST', body: '{badFakeToken' });
+    const res = await withSession(app, cookie).request('/probe', {
+      method: 'POST',
+      body: '{badFakeToken',
+    });
     expect(res.status).toBe(500);
     expect(await res.text()).not.toContain('JSON');
     expect(mem.lines.join('')).not.toContain('badFakeToken');

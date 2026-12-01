@@ -30,6 +30,18 @@ export const apiEnvSchema = z.object({
     .string()
     .regex(/^[A-Za-z0-9.:-]{1,253}$/, 'expected a host name or IP address')
     .default('127.0.0.1'),
+  // ADR 0007. A `$`-expanded value (unescaped in `.env`) no longer starts with `$argon2`.
+  ADMIN_PASSWORD_HASH: z
+    .string()
+    .regex(
+      /^\$argon2(id|i|d)\$[A-Za-z0-9$=,+/]+$/,
+      'expected an argon2 hash from `bun run hash-password`',
+    ),
+  SESSION_SECRET: z.string().min(32, 'expected at least 32 characters'),
+  COOKIE_SECURE: z
+    .enum(['true', 'false'], 'expected true or false')
+    .default('false')
+    .transform((value) => value === 'true'),
 });
 
 export type ApiEnv = z.infer<typeof apiEnvSchema>;

@@ -18,12 +18,13 @@ M0 – Váz (tervezve: `docs/plan/M0.md`, T1–T9 + T1b, T1c; megvalósítás fo
 - M0-T5a API hibakezelés és redakció keményítése (`feat/api-hardening`): merge-elve (`--no-ff`). Tester, reviewer és security VERDICT: APPROVE.
 - M0-T7 Web shell: Nuxt 3 SPA, Tailwind, magyar layout, saját UI komponensek (`feat/web-shell`): merge-elve (`--no-ff`). Tester és reviewer (újra-review a rebase után) VERDICT: APPROVE.
 
+- M0-T5 Bejelentkezés: argon2, szerveroldali session, alapértelmezett tiltás, CSRF, login rate limit, `hash-password` (`feat/api-auth`): merge-elve (`--no-ff`). Tester, reviewer és security VERDICT: APPROVE. A diff 1517 sor volt (limit fölött): egyszeri emberi kivétellel merge-elve (`docs/plan/M0.md` 12. döntés).
+
 ## Folyamatban
 - (nincs)
 
 ## Következő feladat
-- Következő: T5 és T8 (ember jóváhagy). Utána T9.
-- A T3 (`feat/db-bootstrap`, védett fájlok) az ember séma-döntéseire vár.
+- Következő: T8 (`feat/web-login-health`). Utána a T3 (`feat/db-bootstrap`, védett fájlok), amely az ember séma-döntéseire vár (FK `ON DELETE`; `created_at` a runs/jobs/agent_versions táblán). Végül a T9 (ember jóváhagy, védett fájlokat érint).
 
 ## Blokkolók / nyitott kérdések
 - Az emberi döntések megszülettek (2026-11-30, lásd `docs/plan/M0.md` vége).
@@ -40,8 +41,8 @@ M0 – Váz (tervezve: `docs/plan/M0.md`, T1–T9 + T1b, T1c; megvalósítás fo
   - az URL `url` mezőbe kerül, ne `msg`-be és ne `path`-ba;
   - a fejlécek a valódi nevükkel logolandók (ne `authHeader` stb.);
   - env-hibánál csak a változó neve és a Zod `code`/`message` logolandó; `reportInput` ne legyen bekapcsolva, env-objektumot nem logolunk.
-  - T5: a nyers session/CSRF token ne kerüljön logba (különösen `sid`/`csrf` néven).
-- **T5 kötelező** (forrás: `docs/handoff/M0-T4-security.md`, `M0-T4-reviewer.md`):
+  - T5: a nyers session/CSRF token ne kerüljön logba (különösen `sid`/`csrf` néven). KÉSZ (T5, teszttel).
+- **T5 kötelező (LEZÁRVA: T5a és T5)** (forrás: `docs/handoff/M0-T4-security.md`, `M0-T4-reviewer.md`):
   - 2. találat (kemény követelmény): hibás JSON -> 400 a parser üzenetének logolása nélkül; `HTTPException` a saját státusza szerint leképezve (csrf 403, 429); body méretkorlát.
   - 3. találat: csak a kérés-validáció adhat 400-at.
   - 8. találat: process-szintű unhandled error handler.
@@ -52,7 +53,7 @@ M0 – Váz (tervezve: `docs/plan/M0.md`, T1–T9 + T1b, T1c; megvalósítás fo
   - T9: az exec stdout-olvasását nem köti a timeout, ha egy unoka-folyamat tartja a pipe-ot.
   - M3, az első SDK-session előtt: a gyerekfolyamat env allowlistje; `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_BASE_URL` és `CLAUDE_CODE_USE_*` eltávolítása (SPEC 7.5 módosítás és ADR kell); rögzített cwd; abszolút `claude` útvonal; process-group kill.
   - T8 vagy api feladat: szigorú `loginExpiresAt`/`authMethod` validáció az api-ban.
-- **M0-T5a halasztott pontok** (forrás: `docs/handoff/M0-T5a-security.md`, `M0-T5a-reviewer.md`):
+- **M0-T5a halasztott pontok** (T5-re szóló részük LEZÁRVA a T5-ben: `AbortError` debug szinten, `cause`-lánc, 415, `Retry-After`; nyitva maradt: `no-floating-promises` és a csak-`parseJsonBody` szabály, lásd lent) (forrás: `docs/handoff/M0-T5a-security.md`, `M0-T5a-reviewer.md`):
   - T5: `AbortError` ne logolódjon error szinten; a `cause`-lánc bejárása `SyntaxError`-ra; csak a `parseJsonBody` olvashat törzset; nem-JSON content-type elutasítása 415-tel vagy CSRF-fel lefedve; a rate limiter állítson `Retry-After`-t; `no-floating-promises` megfontolása; a teljes hibakód-lista leírása a T5 előtt.
   - T9: Bun `maxRequestBodySize`.
   - M1: útvonalankénti törzs-limit az import/export végpontokra.
@@ -60,3 +61,29 @@ M0 – Váz (tervezve: `docs/plan/M0.md`, T1–T9 + T1b, T1c; megvalósítás fo
 - **M0-T7 halasztott pontok** (forrás: `docs/handoff/M0-T7-reviewer.md`):
   - T8: az api-kliens a nem SPEC-formátumú, nem JSON hibákat (pl. proxy 503) tipizált hibává alakítsa, unit teszttel; `./health` alútvonal-export a `@agent-studio/shared`-ben; `inheritAttrs: false` + `v-bind="$attrs"` a mezőkomponenseken (`Input`, `Select`, `Textarea`); `.data` a `.gitignore`-ba.
   - M1 (az első Modalt használó feladat elé): Modal fókuszcsapda és háttér-görgetés tiltása; DOM komponensesztek (happy-dom + `@vue/test-utils`), a statikus Modal/Tabs ellenőrzések cseréje.
+
+- **M0-T5 halasztott pontok** (forrás: `docs/handoff/M0-T5-security.md`, `M0-T5-reviewer.md`, `M0-T5-tester.md`, `M0-T5-developer.md`):
+  - **T9, kötelező:**
+    - Host allowlist az api-ban (`ALLOWED_HOSTS`) és a Caddyben DNS rebinding ellen (`M0-T5-security.md` 1. találat, `M0-T8-security.md` L4);
+    - biztonsági fejlécek a Caddyfile-ban: CSP, `frame-ancestors`, nosniff, Referrer-Policy (T8 L3);
+    - a hash ellenőrzése indításkor (egy hibás argon2 hash minden loginra 500-at ad);
+    - `SESSION_SECRET` generáló parancs a `.env.example`-ben;
+    - a session visszavonásának dokumentálása jelszócserénél;
+    - a `hash-password` promptos használatának ajánlása a pipe helyett;
+    - kézi TTY-prompt ellenőrzés;
+    - Compose `$`-kezelés ellenőrzése;
+    - T9 kézi böngészős end-to-end (DOM-viselkedés).
+  - **T9 előtt (kis lint feladat):** `no-floating-promises`; szabály, hogy csak a `parseJsonBody` olvashat törzset.
+  - **Kis követő feladat:**
+    - health kérés timeout és abort leállításkor (T8 L1);
+    - `aria-live` login hiba (T8 reviewer 1.);
+    - "api nem elérhető" üzenet a `/login`-on;
+    - a T8 `TODO(T5)` auth-másolat cseréje a megosztott auth sémákra;
+    - az `apiError` `code` típusa legyen `ApiErrorCode`;
+    - ADR 0007 kiegészítés a kézi CSRF-ellenőrzésről és a fejléc nélküli/scheme szabályokról;
+    - szigorú `loginExpiresAt` az api-ban.
+  - **M1:**
+    - periodikus session-újraellenőrzés a UI-ban (T8 L2);
+    - a kliensenkénti rate limit felülvizsgálata a T9 után;
+    - a WebSocket upgrade-nek saját Origin- és session-ellenőrzés kell.
+  - **M2 előtt:** a cookie port-szétválasztása (`__Host-`, dedikált host vagy rövidebb élettartam).

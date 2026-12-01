@@ -58,6 +58,7 @@ export class RequestValidationError extends Error {
 
 /**
  * Reads and validates a JSON request body. Routes must use this instead of `c.req.json()`:
+ * - a content type other than `application/json` is 415 `UNSUPPORTED_MEDIA_TYPE`, unread;
  * - malformed JSON is a {@link RequestValidationError} without the parser text, which quotes
  *   the body (`Unexpected identifier "…"`) and must reach neither the response nor the log;
  * - a schema failure is a {@link RequestValidationError} with the issues in `details`.
@@ -67,6 +68,9 @@ export async function parseJsonBody<S extends z.ZodType>(
   c: Context,
   schema: S,
 ): Promise<z.output<S>> {
+  // Only `application/json` (a CORS "simple request" cannot send it cross-site without a
+  // preflight): `text/plain` or form bodies are 415 before anything is read.
+  if (!isJsonContentType(c.req.header('content-type'))) throw new HTTPException(415);
   let body: unknown;
   try {
     body = await c.req.json();
@@ -82,6 +86,36 @@ export async function parseJsonBody<S extends z.ZodType>(
   return parsed.data;
 }
 
+function isJsonContentType(header: string | undefined): boolean {
+  return header?.split(';', 1)[0]?.trim().toLowerCase() === 'application/json';
+}
+
+/** Bounded walk of an error's `cause` chain (the error itself first). */
+export function causeChain(err: unknown, maxDepth = 8): unknown[] {
+  const chain: unknown[] = [];
+  let current = err;
+  while (chain.length < maxDepth && current !== undefined && !chain.includes(current)) {
+    chain.push(current);
+    current = current instanceof Error ? current.cause : undefined;
+  }
+  return chain;
+}
+
+/**
+ * What to log for an error. If a `SyntaxError` is anywhere in the cause chain, its text may
+ * quote a request body (`Unexpected identifier "…"`), so only the error types are logged.
+ */
+export function loggableError(err: unknown): unknown {
+  const chain = causeChain(err);
+  if (!chain.some((e) => e instanceof SyntaxError)) return err;
+  return { types: chain.map((e) => (e instanceof Error ? e.name : typeof e)) };
+}
+
+/** A client that went away mid-request (aborted upload): not a server error. */
+export function isAbortError(err: unknown): boolean {
+  return err instanceof Error && err.name === 'AbortError';
+}
+
 export interface ClientError {
   code: string;
   message: string;
@@ -93,6 +127,7 @@ const CLIENT_ERRORS: ReadonlyMap<number, ClientError> = new Map([
   [403, { code: 'FORBIDDEN', message: 'A művelet nem engedélyezett' }],
   [404, { code: 'NOT_FOUND', message: 'A kért erőforrás nem található' }],
   [413, { code: 'PAYLOAD_TOO_LARGE', message: 'A kérés törzse túl nagy' }],
+  [415, { code: 'UNSUPPORTED_MEDIA_TYPE', message: 'A kérés törzse csak JSON lehet' }],
   [429, { code: 'RATE_LIMITED', message: 'Túl sok kérés, próbáld újra később' }],
 ]);
 const OTHER_CLIENT_ERROR: ClientError = { code: 'BAD_REQUEST', message: 'Hibás kérés' };
@@ -108,8 +143,10 @@ export function clientErrorFor(status: number): ClientError {
  * - Hono `HTTPException` with a 4xx status (`csrf` 403, `bodyLimit` 413, …): that status with
  *   the code of {@link clientErrorFor}; its message and response are not used, nothing is logged
  *   (a client must not be able to fill the error log);
+ * - an `AbortError` (the client went away): 500, logged at debug level with its type only;
  * - anything else, including an internal `ZodError` and a 5xx `HTTPException`: 500 `INTERNAL`,
- *   logged, with no stack trace, error text or details in the response.
+ *   logged (see {@link loggableError}), with no stack trace, error text or details in the
+ *   response.
  */
 export function createErrorHandler(logger: Logger): ErrorHandler {
   return (err, c) => {
@@ -120,10 +157,17 @@ export function createErrorHandler(logger: Logger): ErrorHandler {
       const { code, message } = clientErrorFor(err.status);
       return c.json(apiError(code, message), err.status);
     }
-    // A SyntaxError text quotes its input (e.g. a body read with `c.req.json()` directly):
-    // only its type is logged. The URL goes in the `url` field (URL redaction); no headers.
-    const logged = err instanceof SyntaxError ? { type: err.name } : err;
-    logger.error({ err: logged, method: c.req.method, url: c.req.url }, 'unhandled error');
+    // An aborted upload cannot be answered anyway; logging it as an error would let any
+    // unauthenticated client fill the error log. Only the type, at debug level.
+    if (isAbortError(err)) {
+      logger.debug({ errType: err.name, method: c.req.method }, 'request aborted');
+      return c.json(apiError('INTERNAL', INTERNAL_MESSAGE), 500);
+    }
+    // The URL goes in the `url` field (URL redaction); no headers.
+    logger.error(
+      { err: loggableError(err), method: c.req.method, url: c.req.url },
+      'unhandled error',
+    );
     return c.json(apiError('INTERNAL', INTERNAL_MESSAGE), 500);
   };
 }

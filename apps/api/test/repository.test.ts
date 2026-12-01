@@ -5,7 +5,7 @@ import type { DbHandle } from '@agent-studio/db';
 import { healthResponseSchema } from '@agent-studio/shared';
 import { createApp } from '../src/app.ts';
 import { createDrizzleHealthRepository } from '../src/health/repository.ts';
-import { memoryLogger } from './helpers.ts';
+import { memoryLogger, testAuth } from './helpers.ts';
 
 describe('createDrizzleHealthRepository without a database', () => {
   // Port 1 on loopback: the connection is refused at once, no real database is involved.
@@ -23,6 +23,7 @@ describe('createDrizzleHealthRepository without a database', () => {
     const handle = createDb(UNREACHABLE, { max: 1 });
     const app = createApp({
       healthRepository: createDrizzleHealthRepository(handle.db),
+      auth: testAuth().auth,
       logger: memoryLogger().logger,
     });
     const res = await app.request('/health');

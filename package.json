@@ -9,6 +9,7 @@
   "scripts": {
     "dev": "bun --filter '@agent-studio/api' --filter '@agent-studio/web' dev",
     "runner": "bun --filter @agent-studio/runner start",
+    "hash-password": "bun --no-env-file scripts/hash-password.ts",
     "test": "bun test",
     "lint": "bunx --bun eslint . && bunx --bun prettier --check .",
     "format": "bunx --bun prettier --write .",
