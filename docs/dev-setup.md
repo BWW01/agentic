@@ -63,7 +63,7 @@ A gyökér `.env`-et használja. 5 másodpercenként heartbeatet ír, 60 másodp
 ## 6. Ellenőrzés
 - `http://localhost:8080`: bejelentkezés az admin jelszóval, a rendszerállapot-kártya mutatja a DB, a runner és a Claude állapotát.
 - `curl -s http://localhost:8080/api/health`: `status: ok`, ha a DB, a runner és a `claudeAuth` is `ok`.
-- A runner leállítása után kb. 15 s múlva a heartbeat `stale` lesz, a UI a következő frissítéskor (10 s-onként) „A runner nem fut” állapotot mutat.
+- A runner leállítása után kb. 15 s múlva a heartbeat `stale` lesz, a UI a következő frissítéskor (5 s-onként, így legrosszabb esetben kb. 20 s alatt) „A runner nem fut” állapotot mutat.
 
 ## 7. Tesztek valódi DB-vel
 ```sh
