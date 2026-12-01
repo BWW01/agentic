@@ -19,10 +19,18 @@ export function hasTestDb(env: Env = process.env): boolean {
   return Boolean(env.TEST_DATABASE_URL);
 }
 
+/**
+ * Query parameters that would replace the database or role taken from the URL: postgres.js
+ * sends every unknown query parameter as a startup parameter, which overrides the path
+ * (`…/x_test?database=agent_studio` connects to `agent_studio`). Compared case-insensitively.
+ */
+export const FORBIDDEN_TEST_URL_PARAMS: readonly string[] = ['database', 'db', 'user', 'options'];
+
 interface DbTarget {
   host: string;
   port: string;
   database: string;
+  params: string[];
 }
 
 function targetOf(url: string): DbTarget {
@@ -31,7 +39,10 @@ function targetOf(url: string): DbTarget {
   return {
     host: parsed.hostname.toLowerCase(),
     port: parsed.port || '5432',
+    // Decoded, although postgres.js uses the path as is: the stricter reading of the two (an
+    // encoded name either still ends in `_test` or names a database that does not exist).
     database: decodeURIComponent(parsed.pathname.replace(/^\//, '')),
+    params: [...parsed.searchParams.keys()].map((key) => key.toLowerCase()),
   };
 }
 
@@ -39,7 +50,11 @@ function targetOf(url: string): DbTarget {
  * Returns the test URL if it is safe to migrate and truncate, otherwise throws. Refused:
  * - a missing or malformed `TEST_DATABASE_URL`;
  * - a database name not ending in `_test`;
- * - the same database as `DATABASE_URL` (same string, or same host, port and database name).
+ * - a {@link FORBIDDEN_TEST_URL_PARAMS} query parameter (it could name another database);
+ * - the same database as `DATABASE_URL` (same string, or same host, port and database name);
+ * - a `DATABASE_URL` whose database name also ends in `_test`: the same-database check compares
+ *   host strings, so `localhost` and `127.0.0.1` would pass as different servers, and then even
+ *   the server-side `current_database()` check could not tell the two databases apart.
  * Error messages are fixed strings and never contain either URL.
  */
 export function assertSafeTestDatabaseUrl(env: Env = process.env): string {
@@ -53,6 +68,11 @@ export function assertSafeTestDatabaseUrl(env: Env = process.env): string {
   }
   if (!test.database.endsWith(TEST_DATABASE_SUFFIX)) {
     throw new Error(`TEST_DATABASE_URL must name a database ending in "${TEST_DATABASE_SUFFIX}"`);
+  }
+  if (test.params.some((param) => FORBIDDEN_TEST_URL_PARAMS.includes(param))) {
+    throw new Error(
+      `TEST_DATABASE_URL must not set the query parameters ${FORBIDDEN_TEST_URL_PARAMS.join(', ')}`,
+    );
   }
   const devUrl = env.DATABASE_URL;
   if (devUrl) {
@@ -71,6 +91,9 @@ export function assertSafeTestDatabaseUrl(env: Env = process.env): string {
       dev.database === test.database
     ) {
       throw new Error('TEST_DATABASE_URL must differ from DATABASE_URL');
+    }
+    if (dev?.database.endsWith(TEST_DATABASE_SUFFIX)) {
+      throw new Error(`DATABASE_URL must not name a database ending in "${TEST_DATABASE_SUFFIX}"`);
     }
   }
   return url;

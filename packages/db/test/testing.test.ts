@@ -90,16 +90,46 @@ describe('assertSafeTestDatabaseUrl', () => {
     ).toThrow('TEST_DATABASE_URL must differ from DATABASE_URL');
   });
 
-  test('a *_test database on another host or port is allowed', () => {
+  test('a dev database on another host or port, or a malformed DATABASE_URL, is allowed', () => {
     for (const devUrl of [
-      'postgres://app:fake-pw@10.0.0.2:5432/agent_studio_test',
-      'postgres://app:fake-pw@127.0.0.1:5433/agent_studio_test',
+      'postgres://app:fake-pw@10.0.0.2:5432/agent_studio',
+      'postgres://app:fake-pw@127.0.0.1:5433/agent_studio',
       'not a url',
     ]) {
       expect(assertSafeTestDatabaseUrl({ TEST_DATABASE_URL: TEST_URL, DATABASE_URL: devUrl })).toBe(
         TEST_URL,
       );
     }
+  });
+
+  test.each([
+    'postgres://app:fake-pw@10.0.0.2:5432/agent_studio_test',
+    'postgres://app:fake-pw@127.0.0.1:5433/agent_studio_test',
+    // Another host string for the same server: the host comparison cannot catch this one.
+    'postgres://app:fake-pw@localhost:5432/agent_studio_test',
+    'postgres://app:fake-pw@localhost/other_test',
+  ])('refuses a DATABASE_URL whose database also ends in _test: %s', (devUrl) => {
+    expect(() =>
+      assertSafeTestDatabaseUrl({ TEST_DATABASE_URL: TEST_URL, DATABASE_URL: devUrl }),
+    ).toThrow('DATABASE_URL must not name a database ending in "_test"');
+  });
+
+  test.each([
+    `${TEST_URL}?database=agent_studio`,
+    `${TEST_URL}?db=agent_studio`,
+    `${TEST_URL}?user=postgres`,
+    `${TEST_URL}?options=-c%20search_path%3Dother`,
+    `${TEST_URL}?sslmode=disable&DATABASE=agent_studio`,
+    `${TEST_URL}?Options=x`,
+  ])('refuses a query parameter that could replace the database or role: %s', (url) => {
+    expect(() =>
+      assertSafeTestDatabaseUrl({ TEST_DATABASE_URL: url, DATABASE_URL: DEV_URL }),
+    ).toThrow('TEST_DATABASE_URL must not set the query parameters database, db, user, options');
+  });
+
+  test('harmless query parameters are allowed', () => {
+    const url = `${TEST_URL}?sslmode=disable&application_name=tests`;
+    expect(assertSafeTestDatabaseUrl({ TEST_DATABASE_URL: url, DATABASE_URL: DEV_URL })).toBe(url);
   });
 
   test('error messages never contain the URLs or passwords', () => {
@@ -109,6 +139,11 @@ describe('assertSafeTestDatabaseUrl', () => {
       {
         TEST_DATABASE_URL: 'postgres://app:secret-ish-pw@127.0.0.1/x_test',
         DATABASE_URL: 'postgres://app:secret-ish-pw@127.0.0.1/x_test',
+      },
+      { TEST_DATABASE_URL: 'postgres://app:secret-ish-pw@127.0.0.1/x_test?database=secret-ish-pw' },
+      {
+        TEST_DATABASE_URL: 'postgres://app:secret-ish-pw@127.0.0.1/x_test',
+        DATABASE_URL: 'postgres://app:secret-ish-pw@127.0.0.1/y_test',
       },
     ];
     for (const env of cases) {
