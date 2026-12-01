@@ -15,6 +15,7 @@ M0 – Váz (tervezve: `docs/plan/M0.md`, T1–T9 + T1b, T1c; megvalósítás fo
 - Szabály-merge: integrator merge-kapu és `Átnézett commit` hash-ek (`feat/integrator-final-review`), valamint az orchestrator push-joga az integrator hiánya esetén (`feat/orchestrator-push`). Csak szabályok/dokumentáció, kód nincs.
 - Szabály-merge: worktree-helyek a reviewer/security/tester szabályokban és szigorúbb orchestrator-push feltételek (`feat/agent-locations`). Csak szabályok, kód nincs.
 - M0-T6 Runner heartbeat és `claude auth` ellenőrzés (`feat/runner-heartbeat`): merge-elve (`--no-ff`). Tester, reviewer és security VERDICT: APPROVE.
+- M0-T5a API hibakezelés és redakció keményítése (`feat/api-hardening`): merge-elve (`--no-ff`). Tester, reviewer és security VERDICT: APPROVE.
 
 ## Folyamatban
 - (nincs)
@@ -50,3 +51,8 @@ M0 – Váz (tervezve: `docs/plan/M0.md`, T1–T9 + T1b, T1c; megvalósítás fo
   - T9: az exec stdout-olvasását nem köti a timeout, ha egy unoka-folyamat tartja a pipe-ot.
   - M3, az első SDK-session előtt: a gyerekfolyamat env allowlistje; `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_BASE_URL` és `CLAUDE_CODE_USE_*` eltávolítása (SPEC 7.5 módosítás és ADR kell); rögzített cwd; abszolút `claude` útvonal; process-group kill.
   - T8 vagy api feladat: szigorú `loginExpiresAt`/`authMethod` validáció az api-ban.
+- **M0-T5a halasztott pontok** (forrás: `docs/handoff/M0-T5a-security.md`, `M0-T5a-reviewer.md`):
+  - T5: `AbortError` ne logolódjon error szinten; a `cause`-lánc bejárása `SyntaxError`-ra; csak a `parseJsonBody` olvashat törzset; nem-JSON content-type elutasítása 415-tel vagy CSRF-fel lefedve; a rate limiter állítson `Retry-After`-t; `no-floating-promises` megfontolása; a teljes hibakód-lista leírása a T5 előtt.
+  - T9: Bun `maxRequestBodySize`.
+  - M1: útvonalankénti törzs-limit az import/export végpontokra.
+  - M3 előtt: megmaradt redakciós hézagok (többes számok, `*_ROTATED`/`*_LEGACY`, `passcode`/`otpCode`/`pinCode`, `session_id`, `SMTPPASS`); a duplikált redakciós tesztek összevonása.
