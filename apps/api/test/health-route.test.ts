@@ -4,7 +4,7 @@ import type { ClaudeAuthCheck } from '@agent-studio/shared';
 import { createApp } from '../src/app.ts';
 import { NOT_LOGGED_IN_MESSAGE } from '../src/health/evaluate.ts';
 import type { HeartbeatSnapshot } from '../src/health/evaluate.ts';
-import { fakeHealthRepository, memoryLogger } from './helpers.ts';
+import { fakeHealthRepository, memoryLogger, testAuth } from './helpers.ts';
 
 const DB_NOW = new Date('2026-11-30T12:00:00.000Z');
 const API_NOW = new Date('2026-11-30T12:00:01.000Z');
@@ -25,6 +25,7 @@ function appWith(state: Parameters<typeof fakeHealthRepository>[0], healthTimeou
   const mem = memoryLogger();
   const app = createApp({
     healthRepository: fakeHealthRepository({ dbNow: DB_NOW, ...state }),
+    auth: testAuth().auth,
     logger: mem.logger,
     clock: () => API_NOW,
     healthTimeoutMs,

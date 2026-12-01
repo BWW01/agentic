@@ -10,7 +10,7 @@ import {
   parseJsonBody,
   VALIDATION_MESSAGE,
 } from '../src/middleware/error.ts';
-import { fakeHealthRepository, memoryLogger } from './helpers.ts';
+import { fakeHealthRepository, memoryLogger, testAuth, withSession } from './helpers.ts';
 
 // Obviously fake values only.
 const FAKE_TOKEN = 'hunter2fakeT5a';
@@ -19,8 +19,10 @@ const MAX = 64;
 /** The real app plus test-only routes (T5a adds no production route that reads a body). */
 function testApp() {
   const mem = memoryLogger();
+  const { auth, cookie } = testAuth();
   const app = createApp({
     healthRepository: fakeHealthRepository({}),
+    auth,
     logger: mem.logger,
     maxBodyBytes: MAX,
   });
@@ -41,7 +43,7 @@ function testApp() {
       res: new Response(`custom body ${FAKE_TOKEN}`, { status }),
     });
   });
-  return { app, mem };
+  return { app: withSession(app, cookie), mem };
 }
 
 async function errorOf(res: Response) {

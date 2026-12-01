@@ -1,11 +1,12 @@
 import { createDb } from '@agent-studio/db';
 import { apiError, createLogger } from '@agent-studio/shared';
 import { createApp } from './app.ts';
+import { createDrizzleSessionRepository } from './auth/repository.ts';
 import { parseApiEnv } from './env.ts';
 import { installFatalHandlers } from './fatal.ts';
 import type { ApiEnv } from './env.ts';
 import { createDrizzleHealthRepository } from './health/repository.ts';
-import { INTERNAL_MESSAGE } from './middleware/error.ts';
+import { INTERNAL_MESSAGE, loggableError } from './middleware/error.ts';
 
 const log = createLogger('api');
 // First, so even a start-up failure (e.g. an unbindable `API_HOST`) goes through pino.
@@ -13,7 +14,16 @@ installFatalHandlers(log);
 
 function start(env: ApiEnv): void {
   const { db, close } = createDb(env.DATABASE_URL);
-  const app = createApp({ healthRepository: createDrizzleHealthRepository(db), logger: log });
+  const app = createApp({
+    healthRepository: createDrizzleHealthRepository(db),
+    auth: {
+      passwordHash: env.ADMIN_PASSWORD_HASH,
+      sessionSecret: env.SESSION_SECRET,
+      cookieSecure: env.COOKIE_SECURE,
+      sessionRepository: createDrizzleSessionRepository(db),
+    },
+    logger: log,
+  });
   const server = Bun.serve({
     hostname: env.API_HOST,
     port: env.API_PORT,
@@ -21,7 +31,7 @@ function start(env: ApiEnv): void {
     development: false,
     fetch: app.fetch,
     error(err) {
-      log.error({ err }, 'unhandled server error');
+      log.error({ err: loggableError(err) }, 'unhandled server error');
       return Response.json(apiError('INTERNAL', INTERNAL_MESSAGE), { status: 500 });
     },
   });

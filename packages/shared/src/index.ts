@@ -1,5 +1,12 @@
-export { apiError, errorCodeSchema, errorResponseSchema } from './errors.ts';
-export type { ErrorResponse } from './errors.ts';
+export {
+  authStatusSchema,
+  LOGIN_PASSWORD_MAX_LENGTH,
+  loginRequestSchema,
+  SESSION_COOKIE_NAME,
+} from './auth.ts';
+export type { AuthStatus, LoginRequest } from './auth.ts';
+export { API_ERROR_CODES, apiError, errorCodeSchema, errorResponseSchema } from './errors.ts';
+export type { ApiErrorCode, ErrorResponse } from './errors.ts';
 export {
   CLAUDE_AUTH_CHECK_STATUSES,
   claudeAuthCheckSchema,

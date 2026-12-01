@@ -9,7 +9,7 @@ import {
   parseJsonBody,
   VALIDATION_MESSAGE,
 } from '../src/middleware/error.ts';
-import { fakeHealthRepository, memoryLogger } from './helpers.ts';
+import { fakeHealthRepository, memoryLogger, testAuth, withSession } from './helpers.ts';
 
 // Synthetic values only.
 const SECRET = 'synthetic-secret-value-123';
@@ -17,7 +17,8 @@ const SECRET = 'synthetic-secret-value-123';
 /** The real app plus a few test-only routes that throw (added after `createApp`). */
 function appWithThrowingRoutes() {
   const mem = memoryLogger();
-  const app = createApp({ healthRepository: fakeHealthRepository({}), logger: mem.logger });
+  const { auth, cookie } = testAuth();
+  const app = createApp({ healthRepository: fakeHealthRepository({}), auth, logger: mem.logger });
   app.get('/boom', () => {
     throw new Error(`database password is ${SECRET}`);
   });
@@ -35,7 +36,7 @@ function appWithThrowingRoutes() {
   app.get('/http-exception', () => {
     throw new HTTPException(403, { message: SECRET });
   });
-  return { app, mem };
+  return { app: withSession(app, cookie), mem };
 }
 
 async function errorBody(res: Response) {

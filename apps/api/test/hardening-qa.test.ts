@@ -3,26 +3,29 @@ import { HTTPException } from 'hono/http-exception';
 import { z } from 'zod';
 import { createApp } from '../src/app.ts';
 import { parseJsonBody } from '../src/middleware/error.ts';
-import { fakeHealthRepository, memoryLogger } from './helpers.ts';
+import { fakeHealthRepository, memoryLogger, testAuth, withSession } from './helpers.ts';
 
 // Obviously fake value only.
 const FAKE = 'hunter2fakeT5aQA';
 const MAX = 32;
 
 const mem = memoryLogger();
-const app = createApp({
+const { auth, cookie } = testAuth();
+const raw = createApp({
   healthRepository: fakeHealthRepository({}),
+  auth,
   logger: mem.logger,
   maxBodyBytes: MAX,
 });
-app.post('/json', async (c) => c.json(await parseJsonBody(c, z.object({ a: z.string() }))));
-app.post('/echo', async (c) => c.text(String((await c.req.text()).length)));
-app.get('/throw-string', () => {
+raw.post('/json', async (c) => c.json(await parseJsonBody(c, z.object({ a: z.string() }))));
+raw.post('/echo', async (c) => c.text(String((await c.req.text()).length)));
+raw.get('/throw-string', () => {
   throw `plain ${FAKE}`;
 });
-app.get('/http/:s', (c) => {
+raw.get('/http/:s', (c) => {
   throw new HTTPException(Number(c.req.param('s')) as 418, { message: FAKE });
 });
+const app = withSession(raw, cookie);
 const server = Bun.serve({ port: 0, hostname: '127.0.0.1', fetch: app.fetch });
 afterAll(() => void server.stop(true));
 const url = (p: string) => `http://127.0.0.1:${server.port}${p}`;
@@ -83,12 +86,12 @@ describe('QA: body limit over real HTTP', () => {
 });
 
 describe('QA: JSON parsing edge cases', () => {
+  const JSON_CT = { 'content-type': 'application/json' };
   test.each([
-    ['truncated', `{"a": "${FAKE}`, {}],
-    ['wrong content-type', `{"a": ${FAKE}}`, { 'content-type': 'text/plain' }],
-    ['no content-type', `{"a": ${FAKE}`, {}],
-    ['invalid utf-8 escape', `{"a": "\\u12${FAKE}"}`, {}],
-    ['empty body', '', {}],
+    ['truncated', `{"a": "${FAKE}`, JSON_CT],
+    ['charset parameter', `{"a": ${FAKE}`, { 'content-type': 'Application/JSON; charset=utf-8' }],
+    ['invalid utf-8 escape', `{"a": "\\u12${FAKE}"}`, JSON_CT],
+    ['empty body', '', JSON_CT],
   ])('%s is 400 and leaks nothing', async (_n, raw, headers) => {
     mem.lines.length = 0;
     const res = await app.request('/json', { method: 'POST', body: raw, headers });
@@ -97,16 +100,37 @@ describe('QA: JSON parsing edge cases', () => {
     expect(mem.lines.join('')).not.toContain(FAKE);
   });
 
+  // T5a security 5.: a CORS "simple request" body type is refused before it is read.
+  test.each([
+    ['text/plain', { 'content-type': 'text/plain' }],
+    ['no explicit content-type', {}],
+    ['form', { 'content-type': 'application/x-www-form-urlencoded' }],
+    ['multipart', { 'content-type': 'multipart/form-data; boundary=x' }],
+    ['json lookalike', { 'content-type': 'application/jsonx' }],
+  ])('%s is 415 UNSUPPORTED_MEDIA_TYPE, unread and not logged', async (_n, headers) => {
+    mem.lines.length = 0;
+    const res = await app.request('/json', { method: 'POST', body: `{"a": ${FAKE}}`, headers });
+    expect(res.status).toBe(415);
+    const text = await res.text();
+    expect(JSON.parse(text).error.code).toBe('UNSUPPORTED_MEDIA_TYPE');
+    expect(text).not.toContain(FAKE);
+    expect(mem.lines).toHaveLength(0);
+  });
+
   test.each(['null', '[]', '"s"', '1', '{"a":1}', '{"a":"x","é":"ő"}'])(
     'valid JSON %s never gives 500',
     async (raw) => {
-      const res = await app.request('/json', { method: 'POST', body: raw });
+      const res = await app.request('/json', { method: 'POST', body: raw, headers: JSON_CT });
       expect([200, 400]).toContain(res.status);
     },
   );
 
   test('a body with accents and a long string within the limit parses', async () => {
-    const res = await app.request('/json', { method: 'POST', body: '{"a":"árvíztűrő"}' });
+    const res = await app.request('/json', {
+      method: 'POST',
+      body: '{"a":"árvíztűrő"}',
+      headers: { 'content-type': 'application/json' },
+    });
     expect(res.status).toBe(200);
   });
 });
