@@ -27,7 +27,7 @@ A rendszernek tehát **nem csak kódolós** projekteket kell kezelnie: a projekt
 3. Csapat és munkafolyamat: agentek hozzárendelése a projekthez, lépések sorrendje, jóváhagyási kapuk, review-hurok.
 4. Feladatok: létrehozás, státusz, egyszerű lista nézet (a kanban lehet MVP+).
 5. Futtatás: egy feladat végigvitele a pipeline-on, élő event stream, jóváhagyás/visszaküldés gombok.
-6. Hitelesítési módok: **előfizetés** (bejelentkezett `claude` CLI) vagy **API kulcs** – projektenként.
+6. **[ADR 0011]** Hitelesítési módok projektenként: **előfizetés** (bejelentkezett `claude` CLI), **API kulcs** (Anthropic) vagy **DeepInfra** (DeepInfra-kulcs és DeepInfra-modellek, az SDK-n keresztül, lásd 7.5).
 7. Seed adatok: 6 csapat-sablon (lásd 11. fejezet).
 8. Automatikus integráció: a kapuk után az integrátor merge-el (és ha a beállítás kéri, pushol), visszavonási lehetőséggel (7.7).
 
@@ -40,7 +40,7 @@ A rendszernek tehát **nem csak kódolós** projekteket kell kezelnie: a projekt
 - Több felhasználó, szerepkörök.
 
 ### 2.3 Nem cél
-- Saját LLM-hívó réteg (minden a Claude Agent SDK-n megy).
+- **[ADR 0011]** Saját LLM-hívó réteg (minden a Claude Agent SDK-n megy; a DeepInfra-modellek is, a DeepInfra Anthropic-kompatibilis végpontján át).
 - Multi-tenant SaaS, Claude.ai-bejelentkezés kínálása más felhasználóknak (ezt a felhasználási feltételek nem engedik – lásd 7.5).
 
 ---
@@ -98,7 +98,7 @@ agent-studio/
 | description | text | mikor kell használni (a Claude Code ez alapján delegál) |
 | system_prompt | text | az agent instrukciói |
 | tools | text[] | engedélyezett eszközök, pl. `Read`, `Edit`, `Bash` |
-| model | text, nullable | `inherit` / `sonnet` / `opus` / `haiku` vagy teljes modell-ID |
+| model | text, nullable | **[ADR 0011]** Ismert alias (`inherit`, `default`, `best`, `fable`, `sonnet`, `opus`, `haiku`, `sonnet[1m]`, `opus[1m]`, `opusplan`) vagy teljes modell-ID (`^[A-Za-z0-9][A-Za-z0-9._:/-]{0,199}$`). A `claude-` előtagú ID (kis- és nagybetűtől függetlenül) csak előfizetéses és API kulcsos projektben futtatható, minden más teljes ID (pl. `org/Model-Name`) csak DeepInfra projektben. DeepInfra projektben az alias a projekt `model_map`-je szerint oldódik fel (7.3). |
 | max_turns | int, default 30 | biztonsági limit lépésenként |
 | tags | text[] | pl. `dev`, `marketing`, `review` |
 | version | int | minden mentés új verziót ad |
@@ -116,8 +116,9 @@ agent-studio/
 | workspace_type | enum `git` \| `folder` | |
 | workspace_path | text | abszolút útvonal a runner gépén |
 | default_branch | text, nullable | gitnél pl. `main` |
-| auth_mode | enum `subscription` \| `api_key`, **default: `subscription`** | lásd 7.5 |
-| credential_id | uuid, nullable | API kulcs módban kötelező |
+| auth_mode | enum `subscription` \| `api_key` \| `deepinfra`, **default: `subscription`** | **[ADR 0011]** lásd 7.5 |
+| credential_id | uuid, nullable | **[ADR 0011]** `api_key` módban kötelező, és `anthropic` providerű credential kell; `deepinfra` módban kötelező, és `deepinfra` providerű credential kell; `subscription` módban `null` |
+| model_map | jsonb, nullable | **[ADR 0011]** csak `deepinfra` módban, ott kötelező: `{ default: { id, contextTokens\|null }, opus?, sonnet?, haiku? }` azonos alakú bejegyzésekkel; DeepInfra modell-ID-k (7.3) |
 | claude_md | text | szerkeszthető; futás előtt kiíródik a munkaterületre |
 | done_definition | text[] | parancsok, pl. `bun test`, `bun run lint` (0 exit code = siker) |
 | merge_policy | enum `manual` \| `auto_merge` \| `auto_merge_push`, default `auto_merge` | lásd 7.7 |
@@ -163,8 +164,9 @@ agent-studio/
 | current_stage_id | uuid |
 | loop_count | jsonb (stage_id → szám) |
 | started_at, finished_at | timestamptz |
-| total_cost_usd | numeric, nullable (csak API módban értelmes) |
+| total_cost_usd | numeric, nullable (**[ADR 0011]** csak `api_key` módban értelmes; `subscription` és `deepinfra` módban `null`) |
 | input_tokens, output_tokens | bigint |
+| engine_config | **[ADR 0011]** jsonb, nullable – a run indulásakor rögzített `{ authMode, credentialId, modelMap }`; a run minden stage-e ebből dolgozik, a projekt közbeni módosítása csak a következő runra hat |
 | integration | jsonb, nullable – `{ status: pending\|merged\|pushed\|conflict\|blocked\|reverted, merge_commit, title, body, blocked_reason?, merged_at, reverted_at? }` |
 
 **StageExecution** – egy lépés egy lefutása.
@@ -202,6 +204,7 @@ agent-studio/
 |---|---|
 | id | uuid |
 | name | text |
+| provider | **[ADR 0011]** enum `anthropic` \| `deepinfra`, default `anthropic`; létrehozás után nem módosítható. Az `anthropic` kulcsnak `sk-ant-` előtagja kell legyen. A `deepinfra` kulcs sehol nem tartalmazhatja az `sk-ant-` sztringet (kis- és nagybetűtől függetlenül). |
 | encrypted_api_key | bytea (AES-256-GCM, kulcs: `MASTER_KEY` env) |
 | last4 | text |
 | created_at | |
@@ -239,6 +242,10 @@ bármely ──cancel──→ cancelled
 ### 5.1 Agent-könyvtár (`/agents`)
 - Lista: név, leírás, tagek, eszközök, utolsó módosítás; szűrés tag szerint, keresés.
 - Szerkesztő: minden mező. A system prompt markdown editor (monospace, legalább 20 sor). Az eszközválasztó multiselect az ismert eszközökből (`Read`, `Write`, `Edit`, `Bash`, `Grep`, `Glob`, `WebFetch`, `WebSearch`, `TodoWrite`), szabad szöveges bővítéssel (MCP eszközök).
+- **[ADR 0011]** Modellmező:
+  - választó az ismert aliasokból (4.1) és szabad szöveges teljes modell-ID;
+  - egy "DeepInfra-modell választása" lista a `GET /providers/deepinfra/models` alapján kitölti a szabad mezőt. A listán nem szereplő ID-t is elfogadja, figyelmeztetéssel;
+  - a UI jelzi, hogy a DeepInfra-ID csak DeepInfra projektben futtatható.
 - **Előnézet:** a generált `.md` fájl élőben (frontmatter + törzs).
 - **Export:** egy agent vagy az összes letöltése `.md` fájlként (zip); "Exportálás projektbe" gomb, ami a kiválasztott projekt munkaterületén a `.claude/agents/<slug>.md` fájlba ír.
 - **Import:** `.md` fájl(ok) feltöltése, vagy beolvasás egy projekt `.claude/agents/` mappájából. Ütközésnél választás: felülírás új verzióként / kihagyás.
@@ -247,8 +254,16 @@ bármely ──cancel──→ cancelled
 
 ### 5.2 Projektek (`/projects`, `/projects/:id`)
 - Lista: név, munkaterület típusa, hitelesítési mód, nyitott feladatok száma, utolsó futás.
-- Létrehozás/szerkesztés: minden Project mező. Mentéskor validáció: az útvonal létezik és írható; gitnél érvényes repo; API módban kötelező a credential.
-- `CLAUDE.md` szerkesztő; "Beolvasás a munkaterületről" és "Kiírás a munkaterületre" gombok.
+- **[ADR 0011]** Létrehozás/szerkesztés: minden Project mező. Mentéskor validáció:
+  - az útvonal létezik és írható; gitnél érvényes repo;
+  - API kulcsos módban kötelező egy `anthropic` credential;
+  - DeepInfra módban kötelező egy `deepinfra` credential és a `model_map.default`.
+- **[ADR 0011]** DeepInfra módban a projekt-szerkesztő:
+  - a `model_map` bejegyzéseit a DeepInfra-listából választja (a `contextTokens` a lista `max_input_tokens` értékéből töltődik);
+  - figyelmeztet, ha a workflow bármely agentjének modellje nem illik a projekt módjához;
+  - jól láthatóan figyelmeztet, ezzel a tartalommal: „DeepInfra módban az agentek eszközei (fájlolvasás, keresés, Bash) a runner gépén **minden olyan fájlt elérhetnek, amelyet a runner operációs rendszerbeli felhasználója olvasni tud**, és ezek tartalma a DeepInfrához (harmadik félhez) kerülhet. Ide tartozik a munkaterület, más repók, a `~/.claude` könyvtár (az Anthropic-bejelentkezés tokenje) és az AgentStudio `.env` fájlja (`MASTER_KEY`, `DATABASE_URL`) is. Erre nincs technikai korlátozás.”;
+  - figyelmeztet, hogy nem Claude-modellek használata az Anthropic által nem támogatott útvonal.
+- `CLAUDE.md` szerkesztő; "Beolvasás a munkaterületről" és "Kiírás a munkaterületre" gombok. **[ADR 0011]** Megjegyzés a szerkesztőnél: a futás a `CLAUDE.md` szövegét a system promptba teszi, ezért az `@path` importok nem bontódnak ki (7.3).
 - Done-definition: parancslista szerkesztése; "Próbafuttatás" gomb (lefuttatja a parancsokat és megmutatja a kimenetet).
 
 ### 5.3 Csapat és munkafolyamat (`/projects/:id/workflow`)
@@ -256,6 +271,7 @@ bármely ──cancel──→ cancelled
 - Lépésenként: agent kiválasztása a könyvtárból, név, kiegészítő instrukció, kapcsolók (`requires_approval`, `is_review`, `run_done_checks`), review lépésnél a visszaküldés célja és a `max_loops`.
 - "Sablonból" gomb: a 11. fejezet sablonjai közül választva létrehozza a lépéseket (és a hiányzó agenteket).
 - Validáció: legalább 1 lépés; review lépésnél kötelező a visszaküldési cél, és az csak egy korábbi lépés lehet.
+- **[ADR 0011]** Mentéskor figyelmeztetés (nem tiltás), ha egy lépés agentjének modellje nem illik a projekt hitelesítési módjához (7.3).
 
 ### 5.4 Feladatok (`/projects/:id/tasks`)
 - Lista státusz szerint csoportosítva (MVP); a kanban MVP+.
@@ -276,8 +292,9 @@ bármely ──cancel──→ cancelled
 - Újratöltés után a stream a DB-ből visszaáll, és onnan folytatódik élőben.
 
 ### 5.6 Beállítások (`/settings`)
-- Credentialök kezelése (név, kulcs; mentés után csak az utolsó 4 karakter látszik).
-- Előfizetéses mód állapota: a runner gépén be van-e jelentkezve a `claude` CLI (egészség-ellenőrzés endpoint).
+- **[ADR 0011]** Credentialök kezelése: név, provider (`Anthropic` / `DeepInfra`), kulcs. Mentés után csak az utolsó 4 karakter látszik. A credential nem szerkeszthető, csak törölhető; törléskor a megerősítő dialógus felsorolja az azt használó projekteket.
+- Előfizetéses mód állapota: a runner gépén be van-e jelentkezve a `claude` CLI (egészség-ellenőrzés endpoint). **[ADR 0011]** A UI jelzi, hogy ez csak előfizetéses projektekhez szükséges.
+- **[ADR 0011]** DeepInfra állapota: elérhető-e a DeepInfra API a runner gépéről (`/health` `deepinfra` check), ha van DeepInfra credential.
 - Globális limitek: alapértelmezett `max_turns`, max párhuzamos futás (MVP: 1).
 
 ### 5.7 Hitelesítés
@@ -328,8 +345,9 @@ POST   /runs/:id/integrate     # blokkolt integráció kézi felülbírálása �
 POST   /runs/:id/revert        # merge visszavonása → revert job
 GET    /integrations           ?projectId=&status=
 
-GET    /credentials | POST /credentials | DELETE /credentials/:id
-GET    /health                 # db, runner heartbeat, claude CLI login állapot
+GET    /credentials | POST /credentials | DELETE /credentials/:id   # [ADR 0011] body/válasz: provider is; a lista a használó projekteket is mutatja
+GET    /providers/deepinfra/models   # [ADR 0011] { models: [{ id, maxInputTokens }], fetchedAt, stale }; kulcs nélkül, cache-elve; hiba: 502 UPSTREAM_UNAVAILABLE
+GET    /health                 # db, runner heartbeat, claude CLI login állapot, [ADR 0011] DeepInfra elérhetőség
 
 WS     /ws/runs/:id            # szerver → kliens: RunEvent JSON-ok; a kliens ?after=<id>-vel csatlakozik
 ```
@@ -348,20 +366,29 @@ WS     /ws/runs/:id            # szerver → kliens: RunEvent JSON-ok; a kliens 
 ### 7.2 Munkaterület
 - **git:** feladatonként külön worktree: `<workspace_path>/../.agent-studio-worktrees/<project-slug>/<task-short-id>`, branch: `agent/<task-short-id>`, a `default_branch`-ről indítva. Ha már létezik (újrafuttatás), újrahasználja.
 - **folder:** a munkaterület maga a mappa; a kimenetek a `outputs/<task-short-id>/` alá kerülnek.
-- Futás előtt kiírja: `CLAUDE.md` (a projektből), `.claude/agents/*.md` (a workflow összes agentje az aktuális verzióval), `.agent-studio/task.md` (a feladat specje).
+- Futás előtt kiírja: `CLAUDE.md` (a projektből), `.claude/agents/*.md` (a workflow összes agentje az aktuális verzióval), `.agent-studio/task.md` (a feladat specje). **[ADR 0011]** A `CLAUDE.md` és a `.claude/agents/*.md` csak a terminálos Claude Code-használathoz és exporthoz készül; az SDK-session ezeket nem olvassa be (`settingSources: []`, 7.3).
 - Merge-et és pusht **kizárólag az integrációs lépés** (7.7) végez, a projekt `merge_policy`-ja szerint. A pipeline többi agentje nem merge-elhet és nem pusholhat. Force push semmilyen esetben nincs.
 
 ### 7.3 Egy stage végrehajtása
 - Az Agent SDK `query()` hívása (a pontos szignatúrát a hivatalos dokumentációból ellenőrizni kell), a következő beállításokkal:
   - `cwd`: a worktree / munkaterület,
-  - system prompt: az agent `system_prompt`-ja + a 7.4-es **stage-keret**,
+  - **[ADR 0011]** system prompt: az agent `system_prompt`-ja + a 7.4-es **stage-keret** + a projekt `claude_md` mezője (preset prompt esetén `systemPrompt.append`-del); az `@path` importok nem bontódnak ki,
   - engedélyezett eszközök: az agent `tools` listája (whitelist),
-  - modell: az agent `model` mezője (ha `inherit`, akkor nem adjuk meg),
+  - **[ADR 0011]** modell, a run indulásakor rögzített `engine_config` alapján:
+    - `subscription` és `api_key` módban az agent `model` mezője (ha `inherit` vagy `default`, akkor nem adjuk meg);
+    - `deepinfra` módban a feloldott DeepInfra-ID:
+      - `inherit`/`default`/`fable`/üres → `model_map.default`;
+      - `opus`/`best`/`opus[1m]`/`opusplan` → `model_map.opus`; `sonnet`/`sonnet[1m]` → `model_map.sonnet`; `haiku` → `model_map.haiku`; ha nincs, `model_map.default`;
+      - DeepInfra-ID → önmaga.
+    - Ha az agent modellje nem illik a projekt módjához (Claude-ID DeepInfra projektben, vagy DeepInfra-ID más módban), a run `paused`, magyarázó üzenettel.
   - `maxTurns`: az agent `max_turns` értéke,
-  - permission mód: nem interaktív, a whitelisten kívüli eszközt elutasítja.
+  - permission mód: nem interaktív, a whitelisten kívüli eszközt elutasítja,
+  - **[ADR 0011]** `env`: a 7.5-ös allowlist szerint összeállított környezet (soha nem a runner teljes env-je),
+  - **[ADR 0011]** `settingSources: []` és `strictMcpConfig: true` minden módban: user, project és local settings (hookok, `apiKeyHelper`, settings-env, `.mcp.json`, `.claude/agents/`, `CLAUDE.md`-fájlok) nem töltődnek be. Ezen csak az ADR 0011 szerinti spike bizonyítéka alapján lehet lazítani.
 - Az SDK minden üzenetét RunEventté alakítja, redaktálja (8.1), menti, és publikálja a WebSocket-feliratkozóknak (Postgres `LISTEN/NOTIFY` az api felé).
-- Az SDK result üzenetéből menti a usage-et és a költséget (ha elérhető), valamint a session ID-t.
+- **[ADR 0011]** Az SDK result üzenetéből menti a usage-et, a session ID-t és (csak `api_key` módban) a költséget.
 - Ha `run_done_checks` aktív: lefuttatja a `done_definition` parancsokat a munkaterületen (timeout parancsonként 10 perc), és az eredményt `check_result` eventként menti. Hiba esetén a stage egyszer automatikusan újrafut a check kimenetével kiegészítve; második hiba után a run `failed` (vagy `paused`, ha a stage-en be van kapcsolva a kapu).
+  - **[ADR 0011]** A done-check parancsok csak a 7.5-ös bázis-allowlistet kapják env-ként (credential, `ANTHROPIC_*`, `CLAUDE_CODE_*` és a runner titkai nélkül). Ha egy projekt tesztjeinek extra env kell, azt a projekt saját konfigurációjából kell olvasniuk.
 
 ### 7.4 Stage-keret (minden agent promptja elé/mögé fűzve)
 ```
@@ -383,11 +410,27 @@ Formátum:
 - Gitnél a stage végén a runner commitol a branchre: `agent({stage-slug}): {task.title} [attempt {n}]` (ha volt változás).
 
 ### 7.5 Hitelesítési módok
-- **subscription (alapértelmezett):** a runner process környezetéből **eltávolítjuk** az `ANTHROPIC_API_KEY`-t, így az SDK a runner gépén bejelentkezett `claude` CLI hitelesítését használja. Ezért a runner a hoston fut, a felhasználó saját fiókjával (ADR 0002). Csak a felhasználó saját munkájára használható; a UI ezt a projekt-szerkesztőben egy figyelmeztető szöveggel jelzi.
+- **subscription (alapértelmezett):** az SDK környezetéből **kimarad** az `ANTHROPIC_API_KEY` (**[ADR 0011]** és minden más `ANTHROPIC_*` változó, a lenti allowlist szerint), így az SDK a runner gépén bejelentkezett `claude` CLI hitelesítését használja. Ezért a runner a hoston fut, a felhasználó saját fiókjával (ADR 0002). Csak a felhasználó saját munkájára használható; a UI ezt a projekt-szerkesztőben egy figyelmeztető szöveggel jelzi.
+  - **[ADR 0011]** Ebben a módban a runner env-jéből örökölt `CLAUDE_CONFIG_DIR` (ha be van állítva) megmarad, mert ott él a login; a health-ellenőrzés ugyanezt használja.
   - Ha a bejelentkezés hiányzik vagy lejárt, a `/health` és a futás nézet egyértelmű hibát mutat ("Futtasd a `claude` parancsot a runner gépén, és jelentkezz be"), a run pedig `paused` állapotba kerül, nem `failed`-be.
   - Előfizetési limit elérésekor (rate limit / usage limit hiba az SDK-tól) a run `paused` állapotba kerül "Elérted az előfizetési limitet" üzenettel, és ember indítja újra. Automatikus újrapróbálkozás nincs.
-- **api_key:** a credential visszafejtve, kizárólag az adott SDK hívás környezetében kerül átadásra `ANTHROPIC_API_KEY`-ként; soha nem kerül logba, eventbe vagy fájlba.
-- A `/health` endpoint jelzi, hogy előfizetéses módban elérhető-e a bejelentkezés.
+- **api_key:** a credential (`provider = anthropic`) visszafejtve, kizárólag az adott SDK hívás környezetében kerül átadásra `ANTHROPIC_API_KEY`-ként; soha nem kerül logba, eventbe vagy fájlba. **[ADR 0011]** Izolált, credential nélküli `CLAUDE_CONFIG_DIR`-rel fut (`<RUNNER_STATE_DIR>/claude-config/api_key`).
+- **[ADR 0011] deepinfra:** a credential (`provider = deepinfra`) visszafejtve, kizárólag az adott SDK hívás környezetében kerül átadásra `ANTHROPIC_AUTH_TOKEN`-ként.
+  - Mellette `ANTHROPIC_BASE_URL=https://api.deepinfra.com/anthropic`. Ez kódbeli konstans, nem konfigurálható, és soha nem öröklődik.
+  - A feloldott DeepInfra-ID kerül az `ANTHROPIC_MODEL`, az `ANTHROPIC_DEFAULT_{OPUS,SONNET,HAIKU,FABLE}_MODEL` és a `CLAUDE_CODE_SUBAGENT_MODEL` változóba, így Anthropic modell-ID nem jut a DeepInfrához. A `CLAUDE_CODE_MAX_CONTEXT_TOKENS` a bejegyzés `contextTokens` értéke, ha nem ismert, `131072`.
+  - Izolált, credential nélküli `CLAUDE_CONFIG_DIR`-rel fut (`<RUNNER_STATE_DIR>/claude-config/deepinfra`).
+  - Hibák: hiányzó (törölt) credential, érvénytelen kulcs, elfogyott egyenleg, DeepInfra rate limit (saját üzenettel, nem az előfizetési limitével) vagy nem elérhető modell esetén a run `paused` magyarázó üzenettel. Automatikus újrapróbálkozás nincs.
+  - Ez az Anthropic által nem támogatott útvonal (nem Claude modell a Claude Code alatt); részletek és kockázatok: ADR 0011. A mód élesítése az ADR 0011 spike-kapuján múlik.
+- **[ADR 0011] Izolált config könyvtár (`api_key`, `deepinfra`):** minden SDK-hívás előtt ellenőrzött. Valódi könyvtár (nem symlink), a runner felhasználójáé, `0700` jogú, és nincs benne `.credentials.json`, `settings.json` vagy `settings.local.json`. Eltérés esetén nincs SDK-hívás, a run `paused`.
+- **[ADR 0011] Runner-oldali credential-ellenőrzés minden SDK-hívás előtt:** a credential providere egyezik a móddal; `deepinfra` módban a kulcs (kisbetűsítve) nem tartalmazza az `sk-ant-` sztringet. Eltérés esetén nincs SDK-hívás, a run `paused`.
+- **[ADR 0011] Gyerekfolyamat-környezet: a runner minden gyerekfolyamata allowlistet kap**, soha nem a runner teljes env-jét. Ez vonatkozik az SDK-sessionre, a done-checkekre (7.3), az integráció git- és check-parancsaira (7.7) és a `claude auth status` health-ellenőrzésre.
+  - Bázis-allowlist: `PATH` (relatív elemek nélkül), `HOME`, `USER`, `LOGNAME`, `SHELL`, `LANG`, `LC_*`, `TERM`, `TZ`, `TMPDIR`, `XDG_RUNTIME_DIR`, és ha be vannak állítva, a proxy-változók és a `NODE_EXTRA_CA_CERTS`.
+  - Az integráció git-parancsai ezen felül az `SSH_AUTH_SOCK`-ot kapják (push). A health-ellenőrzés a `subscription` módé szerinti `CLAUDE_CONFIG_DIR`-t kapja.
+  - Az SDK ezen felül a módonként fent felsorolt változókat kapja, valamint mindig a `CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST=1`, `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1`, `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1` és `DISABLE_AUTOUPDATER=1` értéket.
+  - Minden más kimarad: `ANTHROPIC_*`, `CLAUDE_CODE_*`, felhőszolgáltató-változók és a runner saját titkai (`DATABASE_URL`, `MASTER_KEY`, `SESSION_SECRET`, `ADMIN_PASSWORD_HASH`).
+  - Az `ANTHROPIC_BASE_URL` kizárólag `deepinfra` módban, kizárólag `ANTHROPIC_AUTH_TOKEN`-nel együtt szerepelhet.
+  - A titkokat tartalmazó **fájlok** (pl. az AgentStudio `.env`-je) a runner felhasználója számára továbbra is olvashatók; ezt az 5.2-es figyelmeztetés kimondja.
+- A `/health` endpoint jelzi, hogy előfizetéses módban elérhető-e a bejelentkezés. **[ADR 0011]** Ha van DeepInfra credential, azt is, hogy a DeepInfra API elérhető-e a runner gépéről (kulcs nélküli lekérés; a kulcs érvényességét nem ellenőrzi). Az összesített állapot csak `unreachable` esetén romlik (`degraded`).
 
 ### 7.6 Limitek és biztonsági szelepek
 - `max_turns` stage-enként; `max_loops` review-hurkonként.
@@ -425,6 +468,7 @@ A merge-et nem az ember végzi, hanem egy **beépített integrátor lépés**, a
 - Force push, `reset --hard` a `default_branch`-en vagy history-átírás soha nincs.
 - Az integrátor lépést nem az LLM vezérli: a git műveleteket a runner kódja hajtja végre, az LLM csak a commit üzenetet írja és a konfliktust oldja fel (utóbbit a fejlesztő agent, review-val).
 - Egy projekten egyszerre csak egy integráció futhat (Postgres advisory lock projektenként).
+- **[ADR 0011]** Az integráció git- és check-parancsai (1., 3., 4., 5. lépés és a visszavonás) a 7.5-ös bázis-allowlistet kapják env-ként; a git-parancsok ezen felül az `SSH_AUTH_SOCK`-ot. Az integrátor agent SDK-hívása a projekt módja szerinti env-et kapja, mint bármely stage.
 
 A beépített integrátor agent promptja: `packages/shared/builtin-agents/integrator.md` (a UI-ban nem szerkeszthető, MVP).
 
@@ -434,7 +478,7 @@ A beépített integrátor agent promptja: `packages/shared/builtin-agents/integr
 
 ### 8.1 Biztonság
 - API kulcsok titkosítva tárolva (AES-256-GCM); a `MASTER_KEY` csak env változóban él.
-- Redakció a RunEventekben: API kulcs minták (`sk-ant-…`), `.env` tartalom, tokenek, jelszó-mezők → `[REDACTED]`.
+- Redakció a RunEventekben: API kulcs minták (`sk-ant-…`), `.env` tartalom, tokenek, jelszó-mezők → `[REDACTED]`. **[ADR 0011]** Az aktív credential pontos értéke, valamint annak base64, base64url és URL-kódolt alakja is redaktálandó, mert a DeepInfra-kulcsnak nincs ismert előtagja. Ez a RunEventekre, a logra, a `jobs.last_error`-ra és a run állapotüzeneteire is vonatkozik; az SDK stderr-je nem kerül nyersen logba.
 - A Bash eszköz csak azoknál az agenteknél engedélyezett, akiknél ez kifejezetten be van állítva; a reviewer jellegű agentek alapból nem kapnak `Edit`/`Write` jogot.
 - A runner nem fér hozzá éles titkokhoz; a projekt munkaterületén lévő `.env` fájlokat a dokumentáció szerint ki kell zárni (a `CLAUDE.md` sablon tartalmazza ezt a szabályt).
 - Minden állapotváltozás és jóváhagyás auditálva (RunEvent `status_change`).
@@ -469,6 +513,7 @@ model: inherit
 <system_prompt tartalma>
 ```
 - `name` = `slug`; `tools` vesszővel elválasztott lista; ha `model` üres vagy `inherit`, akkor kimarad.
+- **[ADR 0011]** A `model` mindig stringként olvasandó. Ha az értéket egy YAML-parser nem stringként értelmezné (pl. `null`, `true`, `no`, `123`), a serializer idézőjelbe teszi; más értéket nem idéz.
 - Az AgentStudio-specifikus mezők (`max_turns`, `tags`) a frontmatterben `x-agent-studio-` előtaggal szerepelnek, hogy a Claude Code figyelmen kívül hagyja őket.
 - Követelmény: `parse(serialize(agent)) == agent` minden mezőre (unit teszt).
 
@@ -485,8 +530,11 @@ COOKIE_SECURE=false                  # true, ha HTTPS mögött fut (Secure cooki
 RUNNER_MAX_CONCURRENT=1
 RUN_TIMEOUT_MINUTES=120
 WORKSPACE_ROOTS=/home/user/projects   # csak ezeken belüli útvonal adható meg projektnek
+RUNNER_STATE_DIR=~/.local/state/agent-studio   # [ADR 0011] opcionális; a runner izolált CLAUDE_CONFIG_DIR-jei
 ```
 - `WORKSPACE_ROOTS`-on kívüli `workspace_path` mentését a backend elutasítja.
+- **[ADR 0011]** `RUNNER_STATE_DIR`: abszolút útvonal, vagy `~/`-rel kezdődő útvonal, amelyet a runner maga fejt ki (a `.env`-betöltő nem teszi meg). Más relatív érték esetén a runner indításkor hibával leáll.
+- **[ADR 0011]** DeepInfra-hoz nincs env-változó: a kulcs credentialként a DB-ben van (titkosítva), a base URL kódbeli konstans. `DEEPINFRA_API_KEY` vagy `DEEPINFRA_BASE_URL` nem létezik, és a runner env-jében lévő `ANTHROPIC_*` / `CLAUDE_CODE_*` változók egyetlen gyerekfolyamathoz sem jutnak el (7.5).
 
 ---
 
@@ -515,15 +563,38 @@ Minden mérföldkő végén: zöld tesztek, zöld lint, frissített `PROGRESS.md
 
 **M1 – Agent-könyvtár**
 - CRUD, verziózás, `.md` export/import, előnézet.
+- **[ADR 0011]** Modell-szolgáltatók alapja:
+  - migráció: `auth_mode` + `deepinfra`, `credentials.provider`, `projects.model_map`, `runs.engine_config`, `runner_heartbeat.provider_checks`;
+  - credentialök API-ja (AES-256-GCM helperrel) és a `/settings` UI providerrel, két külön feladatban;
+  - `GET /providers/deepinfra/models`;
+  - az agent modellmezője aliaslistával és DeepInfra-listával, YAML-biztos `model` szerializálással.
 - ✅ Egy importált `.md` agent módosítás nélküli exportja bájtra azonos (a frontmatter-sorrend normalizálása után).
+- ✅ **[ADR 0011]** Credentialök és modellmező:
+  - egy `deepinfra` credential menthető, és csak a `last4` látszik;
+  - `sk-ant-` (bármilyen kis- és nagybetűs írással) tartalmú kulcs `deepinfra` providerrel nem menthető;
+  - az agent-szerkesztő a DeepInfra modell-listából választott ID-t elmenti, és az exportált `.md` `model` mezőjében változatlanul megjelenik;
+  - a `model: "null"`-szerű értékek oda-vissza konverziója is azonos.
 
 **M2 – Projektek, workflow, sablonok**
 - Projekt CRUD, validációk, `CLAUDE.md` pull/push, workflow szerkesztő, a 11. fejezet sablonjai seedként.
+- **[ADR 0011]** A projekt-szerkesztőben a `deepinfra` mód: provider szerint szűrt credential-választó, `model_map`-szerkesztő, az 5.2-es figyelmeztetések; modell-eltérés figyelmeztetése a projekt és a workflow mentésekor.
 - ✅ Sablonból létrehozott projekt workflow-ja helyes sorrendben, a megfelelő kapcsolókkal jön létre.
+- ✅ **[ADR 0011]** `deepinfra` projekt nem menthető `deepinfra` credential vagy `model_map.default` nélkül, és nem menthető `anthropic` credentiallel. Az 5.2-es host-fájl figyelmeztetés a `deepinfra` mód kiválasztásakor megjelenik.
 
 **M3 – Runner: egy lépés**
 - Job queue, worktree előkészítés, `AgentEngine` interfész + Claude Agent SDK implementáció, event stream WS-en, mindkét hitelesítési mód.
+- **[ADR 0011]**
+  - Az SDK-motor előtt DeepInfra-spike: az ember futtatja valódi kulccsal (ADR 0011, M3-MP0).
+  - Allowlist-alapú env a runner **minden** gyerekfolyamatának; izolált, minden hívás előtt ellenőrzött `CLAUDE_CONFIG_DIR`-ek; `settingSources: []`; run-szintű `engine_config`.
+  - A `deepinfra` mód mint harmadik hitelesítési mód, a modell-feloldással.
+  - `/health` `deepinfra` check, DeepInfra-hibák → `paused`.
 - ✅ Egy egylépéses workflow egy teszt-repón lefut, az eventek élőben látszanak, a commit létrejön a feladat branchén.
+- ✅ **[ADR 0011]** Unit tesztek igazolják:
+  - sem az SDK-nak, sem a done-check, sem az integrációs parancsoknak átadott env-ben nincs `DATABASE_URL`, `MASTER_KEY` és `SESSION_SECRET`;
+  - `ANTHROPIC_BASE_URL` csak `deepinfra` módban, csak a konstans értékkel és csak `ANTHROPIC_AUTH_TOKEN`-nel együtt szerepel, akkor is, ha a runner env-jében más érték van;
+  - a `settingSources` minden módban `[]`;
+  - symlinkes, idegen tulajdonú, nem `0700` jogú vagy tiltott fájlt tartalmazó config könyvtár mellett nincs SDK-hívás.
+- ✅ **[ADR 0011]** Ha a spike sikeres, és az ember a valódi env-builderrel is megismételte a kulcsellenőrzéseket: ugyanaz az egylépéses workflow `deepinfra` projektben is lefut (kézi ellenőrzés valódi kulccsal, CI-n kívül). Addig, illetve sikertelen spike esetén a `deepinfra` mód futtatása le van tiltva egyértelmű UI-üzenettel, és sikertelen spike esetén új ADR dönt a továbbiakról.
 
 **M4 – Pipeline, kapuk, review-hurok**
 - Teljes állapotgép, done-checkek, verdict parser, jóváhagyás/visszaküldés, max_loops, újraindítás-tűrés.
@@ -543,5 +614,11 @@ Minden mérföldkő végén: zöld tesztek, zöld lint, frissített `PROGRESS.md
 1. **UI:** Nuxt 3 + Tailwind CSS, saját komponensekkel → `docs/decisions/0001-ui-tailwind.md`
 2. **Futtatás:** előfizetéses mód az alapértelmezett; a runner a hoston fut, a többi szolgáltatás Dockerben → `docs/decisions/0002-runner-on-host.md`
 3. **Automatikus integráció:** a merge-et a beépített integrátor végzi a kapuk után, alapértelmezés szerint lokálisan (`auto_merge`); az ember utólag ellenőriz és visszavonhat, lásd 7.7 → `docs/decisions/0004-auto-integration.md` (felváltja a 0003-at)
+4. **[ADR 0011] Modell-szolgáltatók:** harmadik hitelesítési mód, a `deepinfra`, spike-kapuval.
+   - Ugyanazzal az SDK-motorral fut, a DeepInfra Anthropic-kompatibilis végpontján; a modellt a projekt `model_map`-je oldja fel.
+   - A runner minden gyerekfolyamata allowlist-env-et kap; rögzített base URL; `settingSources: []` minden módban.
+   - A host-fájlok DeepInfrához kerülésének kockázatát az ember figyelmeztetéssel, technikai korlátozás nélkül fogadta el.
+
+   → `docs/decisions/0011-model-providers-deepinfra.md`
 
 Új nyitott kérdés esetén a Tervező agent ADR-t ír, vagy jelzi az embernek.
