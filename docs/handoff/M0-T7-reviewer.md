@@ -50,3 +50,14 @@ Egyéb kockázat: a komponensek DOM-viselkedését csak a developer repón kív�
 - Orchestrator: a 2. nyitott kérdést (503 / nem SPEC-hiba kezelése) és a 4.-et (`shared/health`) vegye fel a T8 feltételei közé. Az 1. javaslat (`inheritAttrs`) és a 2. (`.data` a `.gitignore`-ban) is a T8-ban végezhető el. A 3. nyitott kérdést (Modal fókuszcsapda) ütemezze az első Modalt használó feladat elé.
 
 VERDICT: APPROVE
+
+## Újraellenőrzés (8a429f2)
+Átnézett commit: 8a429f29a874dd730fdadc9c17212de173aa9202 (`feat/web-shell`, rebase-elve a `main` 72408bd commitjára: T6 + T5a)
+
+- **Nettó patch:** a `git diff main feat/web-shell` (`docs/` és `bun.lock` nélkül) soronként megegyezik a jóváhagyott `bece329` T7-patchével. Egyetlen eltérés van, és az csak kontextus: a gyökér `package.json`-ban a T6 `runner` scriptje kontextussorként megjelenik. Kódváltozás a jóváhagyás óta nincs.
+- **Gyökér `package.json`:** a feloldás helyes. A `runner` script (T6) megmaradt, a `dev` az api-t és a webet indítja (T7), és bekerült az `eslint-plugin-vue`.
+- **`bun.lock`:** a T7 workspace-bejegyzései változatlanok. A felső szintű `source-map` 0.6.1-ről 0.8.0-ra vált (a `nitropack` `^0.8.0`-t kér). A `source-map-support` a beágyazott `source-map-support/source-map@0.6.1` bejegyzést kapta, pontosan úgy, ahogy az eredeti T7-lockban volt. A `bun install --frozen-lockfile` változás nélkül fut le.
+- **Futtatás:** `bun install --frozen-lockfile` OK. `bun test`: 1156 pass, 7 skip, 1 todo, 0 fail (40 fájl). `bun run lint` és `bun run typecheck`: exit 0.
+- Új blokkoló probléma nincs. Az első review nem blokkoló javaslatai és a nyitott kérdésekre adott besorolásaim változatlanul érvényesek.
+
+VERDICT: APPROVE
