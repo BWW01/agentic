@@ -43,6 +43,21 @@ export function authRedirect(toPath: string, state: Exclude<AuthState, 'unknown'
   return state === 'authenticated' ? null : LOGIN_ROUTE;
 }
 
+/**
+ * True when a failed api call means the server could not be reached: no response at all, a
+ * proxy's 502/503/504 page, or a 503 from the api itself. `/login` then says so up front.
+ */
+export function isServerUnreachable(error: unknown): boolean {
+  if (!isApiError(error)) return false;
+  return (
+    error.code === CLIENT_ERROR_CODES.network ||
+    error.code === CLIENT_ERROR_CODES.unavailable ||
+    error.status === 503
+  );
+}
+
+export const SERVER_UNREACHABLE_MESSAGE = 'A szerver nem érhető el. Próbáld újra később.';
+
 /** The Hungarian message shown on the login page for a failed `POST /auth/login`. */
 export function loginErrorMessage(error: unknown): string {
   if (!isApiError(error)) return 'Váratlan hiba történt. Próbáld újra.';
@@ -58,7 +73,7 @@ export function loginErrorMessage(error: unknown): string {
   }
   if (error.status === 400) return 'Add meg a jelszót (legfeljebb 1024 karakter).';
   if (error.code === CLIENT_ERROR_CODES.network || error.code === CLIENT_ERROR_CODES.unavailable) {
-    return 'A szerver nem érhető el. Próbáld újra később.';
+    return SERVER_UNREACHABLE_MESSAGE;
   }
   return 'Váratlan hiba történt. Próbáld újra.';
 }

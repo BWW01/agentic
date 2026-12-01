@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, useId } from 'vue';
+import { computed, useId, useTemplateRef } from 'vue';
 import { fieldMessage } from '~/utils/field';
 import { fieldClasses } from '~/utils/variants';
 
@@ -30,6 +30,9 @@ const controlId = computed(() => props.id ?? autoId);
 const message = computed(() =>
   fieldMessage(controlId.value, { error: props.error, hint: props.hint }),
 );
+
+const inputEl = useTemplateRef<HTMLInputElement>('control');
+defineExpose({ focus: () => inputEl.value?.focus() });
 </script>
 
 <template>
@@ -40,6 +43,7 @@ const message = computed(() =>
     <input
       v-bind="$attrs"
       :id="controlId"
+      ref="control"
       v-model="model"
       :type="type"
       :name="name"
@@ -51,9 +55,11 @@ const message = computed(() =>
       :aria-describedby="message?.id"
       :class="fieldClasses(Boolean(error))"
     />
+    <!-- An error is announced as it appears (inserted with role="alert"); a hint is not. -->
     <p
       v-if="message"
       :id="message.id"
+      :role="message.isError ? 'alert' : undefined"
       :class="message.isError ? 'text-sm text-red-600' : 'text-sm text-slate-500'"
     >
       {{ message.text }}
