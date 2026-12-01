@@ -21,12 +21,13 @@ M0 – Váz (tervezve: `docs/plan/M0.md`, T1–T9 + T1b, T1c; megvalósítás fo
 - M0-T5 Bejelentkezés: argon2, szerveroldali session, alapértelmezett tiltás, CSRF, login rate limit, `hash-password` (`feat/api-auth`): merge-elve (`--no-ff`). Tester, reviewer és security VERDICT: APPROVE. A diff 1517 sor volt (limit fölött): egyszeri emberi kivétellel merge-elve (`docs/plan/M0.md` 12. döntés).
 
 - M0-T8 Login oldal, route guard, kijelentkezés, rendszerállapot-kártya (`feat/web-login-health`): merge-elve (`--no-ff`). Tester, reviewer és security VERDICT: APPROVE. A T7 T8-ra halasztott pontjai lezárva.
+- M0-T3 DB bootstrap: első migráció, migrátor, teszt-DB helper, compose `db` (`feat/db-bootstrap`): merge-elve (`--no-ff`). Tester, reviewer és security VERDICT: APPROVE. Védett fájlok (`migrations/`, `docker-compose.yml`, `.env.example`) az ember előzetes jóváhagyásával (`docs/plan/M0.md` 15. döntés). A generált migráció nem számít a diff-limitbe.
 
 ## Folyamatban
 - (nincs)
 
 ## Következő feladat
-- Következő: a T3 (`feat/db-bootstrap`, védett fájlok), amely az ember séma-döntéseire vár (FK `ON DELETE`; `created_at` a runs/jobs/agent_versions táblán). Végül a T9 (ember jóváhagy, védett fájlokat érint).
+- Következő: a T9 (`feat/compose-stack`, folyamatban; védett fájlokat érint, az ember előzetesen jóváhagyta, `docs/plan/M0.md` 15. döntés).
 
 ## Blokkolók / nyitott kérdések
 - Az emberi döntések megszülettek (2026-11-30, lásd `docs/plan/M0.md` vége).
@@ -48,7 +49,7 @@ M0 – Váz (tervezve: `docs/plan/M0.md`, T1–T9 + T1b, T1c; megvalósítás fo
   - 2. találat (kemény követelmény): hibás JSON -> 400 a parser üzenetének logolása nélkül; `HTTPException` a saját státusza szerint leképezve (csrf 403, 429); body méretkorlát.
   - 3. találat: csak a kérés-validáció adhat 400-at.
   - 8. találat: process-szintű unhandled error handler.
-- **T3 jegyzet:** `API_HOST` kerüljön a `.env.example`-be, és futtatandó a `test:db`.
+- **T3 jegyzet:** LEZÁRVA (`API_HOST` a `.env.example`-ben, `test:db` futtatva a merge után).
 - **T9 jegyzet:** compose-ban `API_HOST=0.0.0.0` a port publikálása nélkül; healthcheck timeout > 3 s; `/health` pool/`statement_timeout` keményítés (6. találat).
 - **M0-T6 halasztott biztonsági pontok** (forrás: `docs/handoff/M0-T6-security.md`):
   - T9: a runner SIGTERM-je `bun --filter`-en át nem jut el hozzá; a gyökér script hívja közvetlenül a runnert.
@@ -89,3 +90,20 @@ M0 – Váz (tervezve: `docs/plan/M0.md`, T1–T9 + T1b, T1c; megvalósítás fo
     - a kliensenkénti rate limit felülvizsgálata a T9 után;
     - a WebSocket upgrade-nek saját Origin- és session-ellenőrzés kell.
   - **M2 előtt:** a cookie port-szétválasztása (`__Host-`, dedikált host vagy rövidebb élettartam).
+
+- **M0-T3 halasztott pontok** (forrás: `docs/handoff/M0-T3-reviewer.md`, `M0-T3-security.md`):
+  - **T9:**
+    - migrátor advisory lock;
+    - a kézi `agent_studio_test` létrehozás dokumentálása meglévő volume-on (az init script csak üres volume-on fut);
+    - `POSTGRES_PASSWORD` szinkron, vagy a `DATABASE_URL` összeállítása a compose-ban;
+    - `dev-setup` jegyzet: kitöltött `.env` mellett a sima `bun test` is futtatja a DB teszteket;
+    - nem-superuser app szerepkör (vagy M1);
+    - a postgres image digest rögzítése.
+  - **Kis követő feladat:**
+    - a teszt-DB URL védelme utasítsa el a `database`/`db`/`user`/`options` query paramétereket és a `_test` nevű fejlesztői DB-t;
+    - a `client.ts` dekódolási kommentjének javítása.
+  - **M1:**
+    - stage törlés elutasítása 409-cel, ha van execution; mentéskor soha ne törlés + újra-beszúrás;
+    - run nélküli job: no-op;
+    - a törlő API kezelje a pending jobokat;
+    - a `WORKSPACE_ROOTS` elválasztójának eldöntése.
