@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { createDb, sessions } from '@agent-studio/db';
 import type { DbHandle } from '@agent-studio/db';
+import { createTestDb } from '@agent-studio/db/testing';
 import { createDrizzleSessionRepository } from '../src/auth/repository.ts';
 import { createSessionService, hashSessionToken } from '../src/auth/session.ts';
 
@@ -17,7 +18,7 @@ describe('createDrizzleSessionRepository without a database', () => {
   });
 });
 
-// ADR 0006: runs only against a dedicated, already migrated test database (`bun run test:db`).
+// ADR 0006: runs only against a dedicated *_test database (`bun run test:db`).
 const TEST_DATABASE_URL = process.env.TEST_DATABASE_URL;
 if (!TEST_DATABASE_URL) {
   console.info('[skip] Drizzle SessionRepository integration test: TEST_DATABASE_URL is not set');
@@ -27,11 +28,8 @@ describe.skipIf(!TEST_DATABASE_URL)('createDrizzleSessionRepository (integration
   let handle: DbHandle;
 
   beforeAll(async () => {
-    const url = String(TEST_DATABASE_URL);
-    if (!new URL(url).pathname.endsWith('_test') || url === process.env.DATABASE_URL) {
-      throw new Error('TEST_DATABASE_URL must point to a separate *_test database');
-    }
-    handle = createDb(url, { max: 2 });
+    // The shared T3 helper: refuses a non-test or the development DB, migrates, truncates.
+    handle = await createTestDb();
     await handle.db.delete(sessions);
   });
 

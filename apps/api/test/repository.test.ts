@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { eq, sql } from 'drizzle-orm';
 import { createDb, RUNNER_HEARTBEAT_ID, runnerHeartbeat } from '@agent-studio/db';
 import type { DbHandle } from '@agent-studio/db';
+import { createTestDb } from '@agent-studio/db/testing';
 import { healthResponseSchema } from '@agent-studio/shared';
 import { createApp } from '../src/app.ts';
 import { createDrizzleHealthRepository } from '../src/health/repository.ts';
@@ -33,7 +34,7 @@ describe('createDrizzleHealthRepository without a database', () => {
   });
 });
 
-// ADR 0006: runs only against a dedicated, already migrated test database (`bun run test:db`,
+// ADR 0006: runs only against a dedicated *_test database (`bun run test:db`,
 // T3). Never uses DATABASE_URL.
 const TEST_DATABASE_URL = process.env.TEST_DATABASE_URL;
 if (!TEST_DATABASE_URL) {
@@ -44,12 +45,8 @@ describe.skipIf(!TEST_DATABASE_URL)('createDrizzleHealthRepository (integration)
   let handle: DbHandle;
 
   beforeAll(async () => {
-    const url = String(TEST_DATABASE_URL);
-    // The same guards as the T3 test helper: never touch a non-test or the development DB.
-    if (!new URL(url).pathname.endsWith('_test') || url === process.env.DATABASE_URL) {
-      throw new Error('TEST_DATABASE_URL must point to a separate *_test database');
-    }
-    handle = createDb(url, { max: 2 });
+    // The shared T3 helper: refuses a non-test or the development DB, migrates, truncates.
+    handle = await createTestDb();
     await handle.db.delete(runnerHeartbeat).where(eq(runnerHeartbeat.id, RUNNER_HEARTBEAT_ID));
   });
 

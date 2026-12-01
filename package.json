@@ -10,7 +10,10 @@
     "dev": "bun --filter '@agent-studio/api' --filter '@agent-studio/web' dev",
     "runner": "bun --filter @agent-studio/runner start",
     "hash-password": "bun --no-env-file scripts/hash-password.ts",
+    "db:generate": "cd packages/db && bunx --bun --env-file ../../.env drizzle-kit generate",
+    "db:migrate": "bun packages/db/src/migrate.ts",
     "test": "bun test",
+    "test:db": "bun scripts/test-db.ts",
     "lint": "bunx --bun eslint . && bunx --bun prettier --check .",
     "format": "bunx --bun prettier --write .",
     "typecheck": "bunx --bun tsc -p tsconfig.json && bun run --workspaces --if-present typecheck"

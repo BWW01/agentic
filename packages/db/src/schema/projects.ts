@@ -33,7 +33,7 @@ export const projects = pgTable(
     defaultBranch: text('default_branch'),
     authMode: authModeEnum('auth_mode').notNull().default('subscription'),
     // Required in `api_key` mode (SPEC 4.1); enforced by the API, not by a DB constraint.
-    credentialId: uuid('credential_id').references(() => credentials.id),
+    credentialId: uuid('credential_id').references(() => credentials.id, { onDelete: 'set null' }),
     claudeMd: text('claude_md').notNull(),
     doneDefinition: text('done_definition').array().notNull(),
     mergePolicy: mergePolicyEnum('merge_policy').notNull().default('auto_merge'),
@@ -57,7 +57,7 @@ export const workflows = pgTable(
     id: uuid('id').primaryKey().defaultRandom(),
     projectId: uuid('project_id')
       .notNull()
-      .references(() => projects.id),
+      .references(() => projects.id, { onDelete: 'cascade' }),
     name: text('name').notNull(),
   },
   (t) => [index('workflows_project_id_idx').on(t.projectId)],
@@ -70,11 +70,12 @@ export const workflowStages = pgTable(
     id: uuid('id').primaryKey().defaultRandom(),
     workflowId: uuid('workflow_id')
       .notNull()
-      .references(() => workflows.id),
+      .references(() => workflows.id, { onDelete: 'cascade' }),
     position: integer('position').notNull(),
     agentId: uuid('agent_id')
       .notNull()
-      .references(() => agents.id),
+      // ADR 0010: an agent used by a stage cannot be deleted.
+      .references(() => agents.id, { onDelete: 'restrict' }),
     name: text('name').notNull(),
     instructions: text('instructions').notNull(),
     requiresApproval: boolean('requires_approval').notNull().default(false),
@@ -89,6 +90,6 @@ export const workflowStages = pgTable(
       name: 'workflow_stages_on_reject_goto_stage_id_fk',
       columns: [t.onRejectGotoStageId],
       foreignColumns: [t.id],
-    }),
+    }).onDelete('set null'),
   ],
 );

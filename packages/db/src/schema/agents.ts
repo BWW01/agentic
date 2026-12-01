@@ -32,9 +32,12 @@ export const agentVersions = pgTable(
     id: uuid('id').primaryKey().defaultRandom(),
     agentId: uuid('agent_id')
       .notNull()
-      .references(() => agents.id),
+      // ADR 0010: effectively only for unused agents; a used one is protected by RESTRICT on
+      // workflow_stages.agent_id and stage_executions.agent_version_id.
+      .references(() => agents.id, { onDelete: 'cascade' }),
     version: integer('version').notNull(),
     snapshot: jsonb('snapshot').notNull(),
+    createdAt: createdAt(),
   },
   (t) => [unique('agent_versions_agent_id_version_unique').on(t.agentId, t.version)],
 );

@@ -1,0 +1,28 @@
+# M0-T3: only the `db` service. The api, web and caddy services are added in T9.
+# The runner runs on the host (ADR 0002) and reaches Postgres on 127.0.0.1:5432.
+# Values come from the root `.env` (see `.env.example`); nothing secret is written here.
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:?set POSTGRES_USER in .env}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: ${POSTGRES_DB:?set POSTGRES_DB in .env}
+    ports:
+      # Loopback only: never reachable from the network.
+      - '127.0.0.1:5432:5432'
+    volumes:
+      - db-data:/var/lib/postgresql/data
+      # Creates the agent_studio_test database on the first start (empty volume only).
+      - ./docker/postgres/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      # `$$` is a literal `$` for Compose: the variables are expanded inside the container.
+      test: ['CMD-SHELL', 'pg_isready -U "$${POSTGRES_USER}" -d "$${POSTGRES_DB}"']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
+volumes:
+  db-data:

@@ -1,5 +1,5 @@
 import { bigserial, index, integer, jsonb, pgTable, text } from 'drizzle-orm/pg-core';
-import { timestamptz } from './columns.ts';
+import { createdAt, timestamptz } from './columns.ts';
 import { jobStatusEnum } from './enums.ts';
 
 /**
@@ -16,6 +16,7 @@ export const jobs = pgTable(
     lockedAt: timestamptz('locked_at'),
     attempts: integer('attempts').notNull().default(0),
     lastError: text('last_error'),
+    createdAt: createdAt(),
   },
   (t) => [index('jobs_status_idx').on(t.status)],
 );

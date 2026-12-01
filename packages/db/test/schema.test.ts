@@ -24,6 +24,7 @@ const column = (table: PgTable, name: string) => {
 
 // Column lists from SPEC.md 4.1 (+ ADR 0005 / 0007), in SPEC order. `agent_versions.id` is not
 // listed in the SPEC but is required because stage_executions.agent_version_id is a uuid FK.
+// `created_at` on agent_versions, runs and jobs comes from ADR 0010.
 const EXPECTED_COLUMNS: [PgTable, string[]][] = [
   [
     schema.agents,
@@ -42,7 +43,7 @@ const EXPECTED_COLUMNS: [PgTable, string[]][] = [
       'updated_at',
     ],
   ],
-  [schema.agentVersions, ['id', 'agent_id', 'version', 'snapshot']],
+  [schema.agentVersions, ['id', 'agent_id', 'version', 'snapshot', 'created_at']],
   [
     schema.projects,
     [
@@ -99,6 +100,7 @@ const EXPECTED_COLUMNS: [PgTable, string[]][] = [
       'input_tokens',
       'output_tokens',
       'integration',
+      'created_at',
     ],
   ],
   [
@@ -121,7 +123,10 @@ const EXPECTED_COLUMNS: [PgTable, string[]][] = [
   [schema.runEvents, ['id', 'run_id', 'stage_execution_id', 'ts', 'type', 'payload']],
   [schema.approvals, ['id', 'run_id', 'stage_execution_id', 'decision', 'comment', 'decided_at']],
   [schema.credentials, ['id', 'name', 'encrypted_api_key', 'last4', 'created_at']],
-  [schema.jobs, ['id', 'type', 'payload', 'status', 'locked_at', 'attempts', 'last_error']],
+  [
+    schema.jobs,
+    ['id', 'type', 'payload', 'status', 'locked_at', 'attempts', 'last_error', 'created_at'],
+  ],
   [schema.runnerHeartbeat, ['id', 'pid', 'version', 'started_at', 'last_seen_at', 'claude_auth']],
   [schema.sessions, ['id', 'token_hash', 'created_at', 'expires_at']],
 ];
@@ -308,33 +313,33 @@ describe('constraints and indexes', () => {
     expect(indexColumns(schema.jobs)).toEqual({ jobs_status_idx: ['status'] });
   });
 
-  test('foreign keys', () => {
+  test('foreign keys and their ON DELETE actions (ADR 0010)', () => {
     const fks = EXPECTED_COLUMNS.flatMap(([table]) =>
       getTableConfig(table).foreignKeys.map((fk) => {
         const ref = fk.reference();
         return `${getTableConfig(table).name}.${ref.columns.map((c) => c.name).join(',')} -> ${
           getTableConfig(ref.foreignTable).name
-        }.${ref.foreignColumns.map((c) => c.name).join(',')}`;
+        }.${ref.foreignColumns.map((c) => c.name).join(',')} on delete ${fk.onDelete ?? 'no action'}`;
       }),
     ).sort();
     expect(fks).toEqual(
       [
-        'agent_versions.agent_id -> agents.id',
-        'projects.credential_id -> credentials.id',
-        'workflows.project_id -> projects.id',
-        'workflow_stages.workflow_id -> workflows.id',
-        'workflow_stages.agent_id -> agents.id',
-        'workflow_stages.on_reject_goto_stage_id -> workflow_stages.id',
-        'tasks.project_id -> projects.id',
-        'runs.task_id -> tasks.id',
-        'runs.current_stage_id -> workflow_stages.id',
-        'stage_executions.run_id -> runs.id',
-        'stage_executions.stage_id -> workflow_stages.id',
-        'stage_executions.agent_version_id -> agent_versions.id',
-        'run_events.run_id -> runs.id',
-        'run_events.stage_execution_id -> stage_executions.id',
-        'approvals.run_id -> runs.id',
-        'approvals.stage_execution_id -> stage_executions.id',
+        'agent_versions.agent_id -> agents.id on delete cascade',
+        'projects.credential_id -> credentials.id on delete set null',
+        'workflows.project_id -> projects.id on delete cascade',
+        'workflow_stages.workflow_id -> workflows.id on delete cascade',
+        'workflow_stages.agent_id -> agents.id on delete restrict',
+        'workflow_stages.on_reject_goto_stage_id -> workflow_stages.id on delete set null',
+        'tasks.project_id -> projects.id on delete cascade',
+        'runs.task_id -> tasks.id on delete cascade',
+        'runs.current_stage_id -> workflow_stages.id on delete set null',
+        'stage_executions.run_id -> runs.id on delete cascade',
+        'stage_executions.stage_id -> workflow_stages.id on delete cascade',
+        'stage_executions.agent_version_id -> agent_versions.id on delete restrict',
+        'run_events.run_id -> runs.id on delete cascade',
+        'run_events.stage_execution_id -> stage_executions.id on delete cascade',
+        'approvals.run_id -> runs.id on delete cascade',
+        'approvals.stage_execution_id -> stage_executions.id on delete cascade',
       ].sort(),
     );
   });
