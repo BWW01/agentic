@@ -33,26 +33,49 @@ export function hostnameOf(hostHeader: string): string | null {
 }
 
 /**
+ * Literal loopback addresses, always allowed by the api even when `ALLOWED_HOSTS` does not list
+ * them: DNS rebinding can only produce a `Host` the attacker's name resolves through, never an
+ * IP literal, and a cross-site request to `127.0.0.1` is plain CSRF (Origin check). This keeps
+ * the container healthcheck (`127.0.0.1:3001`) working with a VPN-only list. Caddy's list is
+ * not widened by this.
+ */
+export const LOOPBACK_LITERALS: readonly string[] = ['127.0.0.1', '::1'];
+
+/** The `host[:port]` of a URL, or `null` if it does not parse (e.g. a port above 65535). */
+function urlHostOf(url: string): string | null {
+  try {
+    return new URL(url).host;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * DNS rebinding guard (M0-T5 security finding 1): a request whose `Host` is not on the
- * allowlist is 403 `FORBIDDEN`, before the body limit, CSRF, session and rate limit run.
- * A rebound attacker page is same-origin with itself, so only the host name tells it apart.
- * Both the `Host` header and the host of the parsed request URL must be allowed (they differ
- * for an absolute-form request target). The port is ignored, like in Caddy.
+ * allowlist (or a {@link LOOPBACK_LITERALS} address) is 403 `FORBIDDEN`, before the body limit,
+ * CSRF, session and rate limit run. A rebound attacker page is same-origin with itself, so only
+ * the host name tells it apart. The port is ignored, like in Caddy.
+ *
+ * Both the `Host` header and the host of the request URL must be allowed. Bun builds the URL
+ * from the `Host` header (it ignores the authority of an absolute-form target), so the second
+ * check matters for other adapters and synthetic requests. A URL that does not parse (Bun
+ * builds one from `Host: localhost:99999`, or from an HTTP/1.0 request without `Host`) is
+ * refused the same way: 403, not a 500 with an error log a client could flood.
  */
 export function hostAllowlist(allowed: Iterable<string>): MiddlewareHandler {
-  const hosts = new Set<string>();
+  const hosts = new Set<string>(LOOPBACK_LITERALS);
   for (const entry of allowed) {
     const normalized = normalizeHostEntry(entry);
     if (normalized === null) throw new Error('invalid allowed host entry');
     hosts.add(normalized);
   }
-  const isAllowed = (value: string): boolean => {
-    const name = hostnameOf(value);
+  const isAllowed = (value: string | null): boolean => {
+    const name = value === null ? null : hostnameOf(value);
     return name !== null && hosts.has(name);
   };
   return async (c, next) => {
     const header = c.req.header('host');
-    if ((header !== undefined && !isAllowed(header)) || !isAllowed(new URL(c.req.url).host)) {
+    if ((header !== undefined && !isAllowed(header)) || !isAllowed(urlHostOf(c.req.url))) {
       throw new HTTPException(403);
     }
     await next();

@@ -19,7 +19,7 @@ Töltsd ki (a `.env` soha nem kerül commitba és az image-be sem, lásd `.docke
   ```sh
   openssl rand -hex 32
   ```
-- `ALLOWED_HOSTS="localhost 127.0.0.1"` (szóközzel elválasztva, idézőjelben). Az api és a Caddy is ezt ellenőrzi (DNS rebinding elleni védelem); más `Host` fejlécre 403 a válasz. A `127.0.0.1` maradjon benne, mert a compose healthcheck ezt kéri.
+- `ALLOWED_HOSTS="localhost 127.0.0.1"` (szóközzel elválasztva, idézőjelben). Az api és a Caddy is ezt ellenőrzi (DNS rebinding elleni védelem); más `Host` fejlécre 403 a válasz. Az api a literális loopback IP-ket (`127.0.0.1`, `[::1]`) a listától függetlenül mindig elfogadja (DNS rebinding IP-literált nem tud előállítani), így a compose healthcheck egy csak VPN-es listával is működik. A Caddy viszont csak a listát fogadja el: ha a böngészőben a `http://127.0.0.1:8080` címet is használod, a `127.0.0.1` maradjon a listában.
 - `COOKIE_SECURE=false`, amíg nincs HTTPS.
 
 ## 2. Az admin jelszó hash-e
