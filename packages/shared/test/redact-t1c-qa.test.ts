@@ -110,7 +110,6 @@ describe('T1c QA: derived key names', () => {
     'bytes',
     'keyboard2',
     'tokenType1',
-    'csrf',
   ])('%s stays visible', (key) => {
     expect(isSensitiveKey(key)).toBe(false);
     expect(redactValue({ [key]: 'visible' })).toEqual({ [key]: 'visible' });
@@ -403,7 +402,12 @@ describe('T1c QA: linear time on pathological input', () => {
 
 describe('T1c QA: known residual gaps (not pinned as correct)', () => {
   // Derived names that the "contains" list does not cover. Documented in the tester handoff.
-  test.todo('tokenValue / keyValue / pwdConfirm / passConfirm / token_v2 are not redacted');
-  test.todo('qualifier base64url (keyBase64url) is not stripped');
+  // Closed in T5a (neutral decorations and `base64url` are stripped): redact-t5a.test.ts.
+  test.each(['tokenValue', 'keyValue', 'pwdConfirm', 'passConfirm', 'token_v2', 'keyBase64url'])(
+    '%s is redacted since T5a',
+    (key) => {
+      expect(isSensitiveKey(key)).toBe(true);
+    },
+  );
   test.todo('percent-encoded hyphen (sk%2Dant-...) and uppercase SK-ANT- are not matched');
 });

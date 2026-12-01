@@ -124,7 +124,6 @@ describe('isSensitiveKey', () => {
     'key_id',
     'keys_count',
     'hashAlgorithm',
-    'hash_value',
     'tokenType',
     'token_count',
     'authMode',
@@ -170,6 +169,8 @@ describe('isSensitiveKey', () => {
     'cookieName',
     'cookieConsent',
     'authorizationStatus',
+    // T5a: `value` is a neutral decoration (`tokenValue`), so `hash_value` counts as `hash`.
+    'hash_value',
   ])('strong words match anywhere in the key: %j is over-redacted on purpose', (key) => {
     // Decision (T1c): `password`, `secret`, `cookie`, … inside a key are always redacted.
     expect(isSensitiveKey(key)).toBe(true);

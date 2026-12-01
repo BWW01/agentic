@@ -50,6 +50,25 @@ describe('api entry point', () => {
     expect(line).toMatchObject({ level: 'fatal', name: 'api' });
   }, 15_000);
 
+  test('an unbindable API_HOST: exit 1, a redacted fatal log line, nothing raw on stderr', async () => {
+    const child = spawnApi({
+      DATABASE_URL: `postgres://app:${SYNTHETIC_PW}@127.0.0.1:1/agent_studio`,
+      API_HOST: '999.1.1.1',
+      API_PORT: String(await freePort()),
+    });
+    expect(await child.exited).toBe(1);
+    const stdout = await new Response(child.stdout).text();
+    expect(await new Response(child.stderr).text()).toBe('');
+    expect(stdout).not.toContain(SYNTHETIC_PW);
+    const line = JSON.parse(stdout.trim().split('\n')[0] ?? '{}') as Record<string, unknown>;
+    expect(line).toMatchObject({
+      level: 'fatal',
+      name: 'api',
+      msg: 'fatal error',
+      event: 'uncaughtException',
+    });
+  }, 15_000);
+
   test('starts on API_PORT, answers /health, and stops on SIGTERM with exit code 0', async () => {
     const port = await freePort();
     const child = spawnApi({

@@ -39,6 +39,12 @@ const SENSITIVE_SUFFIXES: readonly string[] = [
   'session',
   'credential',
   'credentials',
+  // Abbreviations (T1c security 3.): `pw`, `dbPw`, `creds`, `dbCreds`, `csrf`, `as_csrf`.
+  'pw',
+  'creds',
+  'csrf',
+  'xsrf',
+  'totp',
 ];
 
 /**
@@ -61,12 +67,23 @@ const SENSITIVE_WORDS: readonly string[] = [
 ];
 
 /**
- * Encoding qualifiers dropped (once) from the end of a normalized key before the suffix rules,
- * so `master_key_b64`, `signingKeyHex` or `session_token_raw` count as their base word.
+ * Decorations dropped (repeatedly, case-insensitively) from the end of a key before the suffix
+ * rules, so a qualified or versioned name counts as its base word (T1c security 1.):
+ * encoding qualifiers (`master_key_b64_enc`, `signingKeyHex`, `session_token_raw`) and neutral
+ * words (`tokenValue`, `authHeader`, `MASTER_KEY_OLD`, `keyMaterial`). A version suffix
+ * `v<digits>` (`JWT_V2`) and trailing digits and punctuation are dropped too. A word is only
+ * dropped if something remains (`value` alone stays `value`).
+ *
+ * This over-redacts look-alikes on purpose (`hash_value`, `sessionData`, `tokenString`): the
+ * safe failure mode. `*tokens` and `commitHash` keep their value-dependent rules
+ * (`input_tokens_old`, `commitHashValue`).
  */
-const KEY_QUALIFIERS: readonly string[] = [
+const KEY_DECORATIONS: readonly string[] = [
+  // encoding qualifiers
   'b64',
+  'b64url',
   'base64',
+  'base64url',
   'hex',
   'pem',
   'enc',
@@ -75,17 +92,41 @@ const KEY_QUALIFIERS: readonly string[] = [
   'ciphertext',
   'raw',
   'bytes',
+  // neutral words
+  'value',
+  'header',
+  'material',
+  'data',
+  'input',
+  'text',
+  'plain',
+  'str',
+  'string',
+  'old',
+  'new',
+  'prev',
+  'previous',
+  'current',
+  'next',
+  'primary',
+  'secondary',
+  'backup',
+  'confirm',
+  'confirmation',
+  'repeat',
 ];
 
 /**
- * `pass` / `auth` as the last word of the key: at the start, after a separator, or as a
- * camelCase word (`dbPass`, `SMTP_PASS`, `basicAuth`, `proxy-auth`). Glued lowercase or
- * uppercase words (`bypass`, `BYPASS`, `compass`, `oauth`, `OAuth`) do not match.
- * Applied to the NFKC-normalized key without format characters and trailing noise
- * (separators, punctuation, digits: `db_pass1`, `dbPass:`).
+ * Short words that are sensitive only as the last word of the key: at the start, after a
+ * separator, or as a camelCase word (`dbPass`, `SMTP_PASS`, `basicAuth`, `proxy-auth`,
+ * `connect.sid`, `userPin`, `sms_otp`). Glued lowercase or uppercase words (`bypass`, `BYPASS`,
+ * `compass`, `oauth`, `OAuth`, `spin`, `SPIN`) do not match.
+ * Applied to the NFKC-normalized key without format characters and decorations
+ * ({@link stripKeyDecorations}: `db_pass1`, `dbPass:`, `authHeader`).
  */
+const BOUNDARY_WORDS: readonly string[] = ['pass', 'auth', 'sid', 'pin', 'otp'];
 const WORD_BOUNDARY_SENSITIVE =
-  /(?:(?:^|[^\p{L}\p{N}])(?:pass|auth)|(?:^|[^\p{L}\p{N}]|[\p{Ll}\p{N}])(?:Pass|PASS|Auth|AUTH))$/u;
+  /(?:(?:^|[^\p{L}\p{N}])(?:pass|auth|sid|pin|otp)|(?:^|[^\p{L}\p{N}]|[\p{Ll}\p{N}])(?:Pass|PASS|Auth|AUTH|Sid|SID|Pin|PIN|Otp|OTP))$/u;
 
 /**
  * Exact normalized keys that hold git commit hashes, which are public identifiers logged on
@@ -185,27 +226,56 @@ function isWhitespaceCode(code: number): boolean {
   );
 }
 
-/** Removes trailing noise with a plain loop (an end-anchored regex could be quadratic). */
-function trimTrailingNoise(value: string, keepDigits: boolean): string {
-  let end = value.length;
-  while (end > 0 && isTrailingNoiseCode(value.charCodeAt(end - 1), keepDigits)) end -= 1;
-  return value.slice(0, end);
+/** End index of `value[0, end)` without its trailing noise (a plain loop, never quadratic). */
+function trimNoiseEnd(value: string, end: number, keepDigits: boolean): number {
+  let i = end;
+  while (i > 0 && isTrailingNoiseCode(value.charCodeAt(i - 1), keepDigits)) i -= 1;
+  return i;
+}
+
+/** Whether `value[0, end)` ends with the lowercase ASCII `word`, ignoring ASCII case. */
+function endsWithWordAt(value: string, end: number, word: string): boolean {
+  const start = end - word.length;
+  if (start <= 0) return false; // something must remain before the word
+  for (let i = 0; i < word.length; i += 1) {
+    let code = value.charCodeAt(start + i);
+    if (code >= 0x41 && code <= 0x5a) code += 0x20;
+    if (code !== word.charCodeAt(i)) return false;
+  }
+  return true;
+}
+
+/** End index without one trailing decoration word or `v<digits>`, or `end` if there is none. */
+function stripOneDecoration(value: string, end: number): number {
+  let i = end;
+  while (i > 0 && isAsciiDigitCode(value.charCodeAt(i - 1))) i -= 1;
+  if (i < end && i > 1 && (value.charCodeAt(i - 1) | 0x20) === 0x76) return i - 1; // `v`/`V`
+  for (const word of KEY_DECORATIONS) {
+    if (endsWithWordAt(value, end, word)) return end - word.length;
+  }
+  return end;
 }
 
 /**
- * The last word of a normalized key, without decorations: trailing punctuation, one encoding
- * qualifier ({@link KEY_QUALIFIERS}) and trailing digits. `password:` → `password`,
- * `user[password]` → `user[password`, `apikey1` → `apikey`, `masterkeyb64` → `masterkey`.
+ * The last word of a cleaned key, without decorations: trailing punctuation, digits, `v<n>`
+ * versions and {@link KEY_DECORATIONS}, repeatedly. `password:` → `password`,
+ * `user[password]` → `user[password`, `apikey1` → `apikey`, `master_key_b64_enc` → `master_key`,
+ * `MASTER_KEY_V2` → `MASTER_KEY`, `basicAuthHeader` → `basicAuth`. Index based, so the cost is
+ * linear in the key length times the (constant) size of the word list.
  */
-function stripKeyDecorations(normalized: string): string {
-  let base = trimTrailingNoise(normalized, true);
-  for (const qualifier of KEY_QUALIFIERS) {
-    if (base.length > qualifier.length && base.endsWith(qualifier)) {
-      base = base.slice(0, -qualifier.length);
-      break;
+function stripKeyDecorations(cleaned: string): string {
+  let end = cleaned.length;
+  for (;;) {
+    end = trimNoiseEnd(cleaned, end, true);
+    const stripped = stripOneDecoration(cleaned, end);
+    if (stripped !== end) {
+      end = stripped;
+      continue;
     }
+    const trimmed = trimNoiseEnd(cleaned, end, false);
+    if (trimmed === end) return cleaned.slice(0, end);
+    end = trimmed;
   }
-  return trimTrailingNoise(base, false);
 }
 
 type KeyKind = 'secret' | 'tokens' | 'commithash' | 'url' | 'plain';
@@ -214,12 +284,13 @@ function classifyKey(key: string): KeyKind {
   const cleaned = cleanKey(key);
   const normalized = cleaned.toLowerCase().replace(KEY_SEPARATORS, '');
   if (SENSITIVE_WORD_RE.test(normalized)) return 'secret';
-  const base = stripKeyDecorations(normalized);
+  const stripped = stripKeyDecorations(cleaned);
+  const base = stripped.toLowerCase().replace(KEY_SEPARATORS, '');
   if (COMMIT_HASH_KEYS.has(base)) return 'commithash';
   if (SENSITIVE_RE.test(base)) return 'secret';
   if (
-    (base.endsWith('pass') || base.endsWith('auth')) &&
-    WORD_BOUNDARY_SENSITIVE.test(trimTrailingNoise(cleaned, false))
+    BOUNDARY_WORDS.some((word) => base.endsWith(word)) &&
+    WORD_BOUNDARY_SENSITIVE.test(stripped)
   ) {
     return 'secret';
   }
@@ -244,7 +315,7 @@ export function isSensitiveKey(key: string): boolean {
 
 /** Whether the string value of this field is a URL/DSN that gets URL redaction. */
 export function isUrlKey(key: string): boolean {
-  return URL_RE.test(stripKeyDecorations(normalizeKey(key)));
+  return URL_RE.test(normalizeKey(stripKeyDecorations(cleanKey(key))));
 }
 
 /**
