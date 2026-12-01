@@ -80,3 +80,7 @@ A gépen nincs `node`. Minden új script `bunx --bun`-nal fut: `nuxi dev`, `nuxi
 - Ember: az 1. pont (dev szerver host) eldöntése.
 - Integrator: a `PROGRESS.md` T7 sorának frissítése merge-kor. Védett fájl nem változott.
 - T8: `./health` alútvonal a `shared`-ben, HealthCard az `index.vue`-ba, a 3. pont kezelése az api-kliensben.
+
+## Javítás a fejlesztés után (dev szerver host)
+- Orchestrator-döntés (2026-11-30): a Nuxt dev szerver csak `127.0.0.1`-en figyel (`devServer.host`, `apps/web/nuxt.config.ts`), az api `API_HOST` alapértékével összhangban (SPEC 5.7). WSL2 alatt a Windows böngésző a localhost-továbbítás miatt eléri; ha mégsem, mirrored WSL-hálózat vagy helyi `--host` felülírás.
+- A fejlesztő a módosítást elkészítette, de a commit előtt leállt; az orchestrator commitolta, miután a `bun test`, `bun run lint` és `bun run typecheck` zöld lett a worktree-ben.

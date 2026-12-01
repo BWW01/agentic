@@ -6,6 +6,9 @@ export default defineNuxtConfig({
   telemetry: false,
   // Picks up ./assets/css/tailwind.css and ./tailwind.config.ts by default.
   modules: ['@nuxtjs/tailwindcss'],
+  // Loopback only (SPEC 5.7, same as the api's default). Under WSL, nuxi would otherwise bind
+  // to all interfaces, exposing the /api dev proxy. Override locally (`--host`) if needed.
+  devServer: { host: '127.0.0.1' },
   app: {
     head: {
       htmlAttrs: { lang: 'hu' },
