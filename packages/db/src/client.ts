@@ -14,6 +14,13 @@ export interface CreateDbOptions {
    * no-op, because `CREATE ... IF NOT EXISTS` emits a notice on every run.
    */
   onNotice?: (notice: postgres.Notice) => void;
+  /** Connection attempt timeout in seconds (postgres.js `connect_timeout`, default 30). */
+  connectTimeoutSeconds?: number;
+  /**
+   * Server-side `statement_timeout` in milliseconds for every connection of the pool (sent as a
+   * startup parameter, postgres.js `connection`). Default: the server's (no limit).
+   */
+  statementTimeoutMs?: number;
 }
 
 export interface DbHandle {
@@ -71,6 +78,12 @@ export function createDb(url: string, options: CreateDbOptions = {}): DbHandle {
   const client = postgres(url, {
     max: options.max ?? 10,
     ...(options.onNotice ? { onnotice: options.onNotice } : {}),
+    ...(options.connectTimeoutSeconds === undefined
+      ? {}
+      : { connect_timeout: options.connectTimeoutSeconds }),
+    ...(options.statementTimeoutMs === undefined
+      ? {}
+      : { connection: { statement_timeout: options.statementTimeoutMs } }),
   });
   const db = drizzle({ client, schema });
   return {

@@ -13,7 +13,7 @@ A teljes lista a `packages/shared/src/errors.ts` `API_ERROR_CODES` konstansában
 | 400 | `VALIDATION_ERROR` | csak a kérés-validáció (`parseJsonBody`): hibás JSON (`details` nélkül) vagy sémahiba (`details`: `path`, `code`, `message`, a bemeneti érték nélkül) |
 | 401 | `UNAUTHENTICATED` | nincs, hamis, lejárt vagy visszavont session (alapértelmezett tiltás) |
 | 401 | `INVALID_CREDENTIALS` | `POST /auth/login` rossz jelszóval |
-| 403 | `FORBIDDEN` | CSRF: nem same-origin nem-GET kérés |
+| 403 | `FORBIDDEN` | CSRF: nem same-origin nem-GET kérés; vagy a `Host` nincs az `ALLOWED_HOSTS` listán (DNS rebinding elleni védelem, M0-T9) |
 | 404 | `NOT_FOUND` | ismeretlen útvonal (bejelentkezve) vagy nem létező erőforrás |
 | 413 | `PAYLOAD_TOO_LARGE` | a törzs nagyobb 1 MiB-nál |
 | 415 | `UNSUPPORTED_MEDIA_TYPE` | törzset olvasó végpont nem `application/json` content-type-pal |

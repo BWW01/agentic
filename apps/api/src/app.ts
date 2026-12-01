@@ -7,6 +7,7 @@ import type { SessionRepository } from './auth/repository.ts';
 import { createSessionService } from './auth/session.ts';
 import type { HealthRepository } from './health/repository.ts';
 import { createErrorHandler, normalizeThrown, notFoundHandler } from './middleware/error.ts';
+import { DEFAULT_ALLOWED_HOSTS, hostAllowlist } from './middleware/host.ts';
 import { bunVerifyPassword, createAuthRoutes } from './routes/auth.ts';
 import type { VerifyPassword } from './routes/auth.ts';
 import { createHealthHandler } from './routes/health.ts';
@@ -14,6 +15,17 @@ import { createHealthHandler } from './routes/health.ts';
 export const DEFAULT_HEALTH_TIMEOUT_MS = 3000;
 /** Request body limit for every route (Bun's own default would be 128 MiB). */
 export const DEFAULT_MAX_BODY_BYTES = 1024 * 1024;
+/**
+ * Bun's `maxRequestBodySize` (default 128 MiB): a server-level backstop above the app limit, so
+ * a body between the two still gets the API's 413 `PAYLOAD_TOO_LARGE` JSON answer.
+ */
+export const MAX_REQUEST_BODY_BYTES = 2 * DEFAULT_MAX_BODY_BYTES;
+/** The `/health` pool: 2 connections, 2 s connect and 2 s statement timeout (< the 3 s budget). */
+export const HEALTH_POOL_OPTIONS = {
+  max: 2,
+  connectTimeoutSeconds: 2,
+  statementTimeoutMs: 2000,
+} as const;
 
 /** Login and sessions (ADR 0007); the values come from the validated env. */
 export interface AuthDeps {
@@ -40,12 +52,16 @@ export interface AppDeps {
   healthTimeoutMs?: number;
   /** Defaults to {@link DEFAULT_MAX_BODY_BYTES}. */
   maxBodyBytes?: number;
+  /** `ALLOWED_HOSTS` (DNS rebinding guard). Defaults to {@link DEFAULT_ALLOWED_HOSTS}. */
+  allowedHosts?: readonly string[];
 }
 
 /** Builds the api with injected dependencies; `index.ts` only wires and starts it. */
 export function createApp(deps: AppDeps): Hono {
   const app = new Hono();
   app.use(normalizeThrown);
+  // First: a foreign `Host` gets 403 before any body is read or a login attempt is counted.
+  app.use(hostAllowlist(deps.allowedHosts ?? DEFAULT_ALLOWED_HOSTS));
   // Over the limit: `HTTPException(413)`, mapped to 413 `PAYLOAD_TOO_LARGE` by the error handler.
   // Requests without a body (GET) pass; a declared `Content-Length` is rejected before reading.
   app.use(bodyLimit({ maxSize: deps.maxBodyBytes ?? DEFAULT_MAX_BODY_BYTES }));

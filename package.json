@@ -8,7 +8,7 @@
   ],
   "scripts": {
     "dev": "bun --filter '@agent-studio/api' --filter '@agent-studio/web' dev",
-    "runner": "bun --filter @agent-studio/runner start",
+    "runner": "bun apps/runner/src/index.ts",
     "hash-password": "bun --no-env-file scripts/hash-password.ts",
     "db:generate": "cd packages/db && bunx --bun --env-file ../../.env drizzle-kit generate",
     "db:migrate": "bun packages/db/src/migrate.ts",

@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, test } from 'bun:test';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -14,9 +14,13 @@ const EMPTY_DIR = mkdtempSync(join(tmpdir(), 'runner-test-'));
 
 afterAll(() => rmSync(EMPTY_DIR, { recursive: true, force: true }));
 
-function spawnRunner(env: Record<string, string>) {
-  const child = Bun.spawn([process.execPath, '--no-env-file', ENTRY], {
-    cwd: EMPTY_DIR,
+function spawnRunner(
+  env: Record<string, string>,
+  argv: string[] = [process.execPath, '--no-env-file', ENTRY],
+  cwd = EMPTY_DIR,
+) {
+  const child = Bun.spawn(argv, {
+    cwd,
     env: { PATH: EMPTY_DIR, HOME: EMPTY_DIR, LOG_LEVEL: 'info', ...env },
     stdout: 'pipe',
     stderr: 'pipe',
@@ -92,5 +96,26 @@ describe('runner entry point', () => {
     runner.child.kill('SIGINT');
     expect(await runner.child.exited).toBe(0);
     expect(await runner.finished()).toContain('"signal":"SIGINT"');
+  }, 20_000);
+
+  // M0-T6 security finding 4: `bun --filter` did not forward SIGTERM, leaving an orphan runner.
+  test('`bun run runner` (root script) passes SIGTERM to the runner', async () => {
+    // PATH holds only `bun` (the script calls it by name), never the real `claude` CLI.
+    const binDir = join(EMPTY_DIR, 'bin');
+    mkdirSync(binDir, { recursive: true });
+    symlinkSync(process.execPath, join(binDir, 'bun'));
+    const root = fileURLToPath(new URL('../../..', import.meta.url));
+    const runner = spawnRunner(
+      { PATH: binDir, DATABASE_URL: `postgres://app:${SYNTHETIC_PW}@127.0.0.1:1/agent_studio` },
+      [process.execPath, 'run', 'runner'],
+      root,
+    );
+    try {
+      await waitFor(runner.output, ['"msg":"runner started"']);
+    } finally {
+      runner.child.kill('SIGTERM');
+    }
+    expect(await runner.child.exited).toBe(0);
+    expect(await runner.finished()).toContain('"msg":"runner shutting down"');
   }, 20_000);
 });

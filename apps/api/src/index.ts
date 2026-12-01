@@ -1,6 +1,6 @@
 import { createDb } from '@agent-studio/db';
 import { apiError, createLogger } from '@agent-studio/shared';
-import { createApp } from './app.ts';
+import { createApp, HEALTH_POOL_OPTIONS, MAX_REQUEST_BODY_BYTES } from './app.ts';
 import { createDrizzleSessionRepository } from './auth/repository.ts';
 import { parseApiEnv } from './env.ts';
 import { installFatalHandlers } from './fatal.ts';
@@ -14,8 +14,12 @@ installFatalHandlers(log);
 
 function start(env: ApiEnv): void {
   const { db, close } = createDb(env.DATABASE_URL);
+  // A separate, small pool for the unauthenticated `/health`: a flood cannot starve the main
+  // pool, and the server cancels a hanging health query (M0-T4 security finding 6).
+  const healthDb = createDb(env.DATABASE_URL, HEALTH_POOL_OPTIONS);
   const app = createApp({
-    healthRepository: createDrizzleHealthRepository(db),
+    healthRepository: createDrizzleHealthRepository(healthDb.db),
+    allowedHosts: env.ALLOWED_HOSTS,
     auth: {
       passwordHash: env.ADMIN_PASSWORD_HASH,
       sessionSecret: env.SESSION_SECRET,
@@ -29,6 +33,8 @@ function start(env: ApiEnv): void {
     port: env.API_PORT,
     // Never Bun's development error page (it shows stack traces).
     development: false,
+    // Hard cap below Bun's 128 MiB default; the app's own 1 MiB limit answers in the API format.
+    maxRequestBodySize: MAX_REQUEST_BODY_BYTES,
     fetch: app.fetch,
     error(err) {
       log.error({ err: loggableError(err) }, 'unhandled server error');
@@ -43,7 +49,7 @@ function start(env: ApiEnv): void {
     stopping = true;
     log.info({ signal }, 'api shutting down');
     await server.stop();
-    await close();
+    await Promise.all([close(), healthDb.close()]);
     process.exit(0);
   };
   process.on('SIGINT', (signal) => void shutdown(signal));

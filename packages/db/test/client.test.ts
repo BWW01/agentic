@@ -115,6 +115,19 @@ describe('createDb', () => {
     await close(0);
   });
 
+  test('connectTimeoutSeconds bounds a server that accepts but never answers', async () => {
+    const silent = Bun.listen({ hostname: '127.0.0.1', port: 0, socket: { data() {} } });
+    stopServer = () => silent.stop(true);
+    const { db, close } = createDb(`postgres://app@127.0.0.1:${silent.port}/silent_test`, {
+      max: 1,
+      connectTimeoutSeconds: 1,
+    });
+    const started = Date.now();
+    await expect(Promise.resolve(db.execute(sql`select 1`))).rejects.toThrow();
+    expect(Date.now() - started).toBeLessThan(5000);
+    await close(0);
+  }, 10_000);
+
   test('close() resolves when no connection was ever opened', async () => {
     const { close } = createDb('postgres://u@127.0.0.1:1/never_used_test');
     await expect(close()).resolves.toBeUndefined();
