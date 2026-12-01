@@ -38,7 +38,7 @@ const POSTGRES_URL = /^postgres(ql)?:\/\//;
 // eslint-disable-next-line no-control-regex -- matching control characters is the point here
 const WHITESPACE_OR_CONTROL = /[\s\u0000-\u001f\u007f]/;
 
-const INVALID_URL_MESSAGE =
+export const INVALID_URL_MESSAGE =
   'Invalid database URL: expected postgres://[user[:password]@]host[:port]/database';
 
 /**
