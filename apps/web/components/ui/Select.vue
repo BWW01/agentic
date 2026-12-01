@@ -18,6 +18,10 @@ const props = withDefaults(
   { disabled: false, required: false, error: null, hint: null },
 );
 
+// Undeclared attributes and listeners (aria-label, maxlength, @blur, ...) belong on the control,
+// not on the wrapper div.
+defineOptions({ inheritAttrs: false });
+
 const model = defineModel<string>({ default: '' });
 
 const autoId = useId();
@@ -33,6 +37,7 @@ const message = computed(() =>
       {{ label }}
     </label>
     <select
+      v-bind="$attrs"
       :id="controlId"
       v-model="model"
       :name="name"

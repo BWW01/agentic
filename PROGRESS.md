@@ -20,11 +20,13 @@ M0 – Váz (tervezve: `docs/plan/M0.md`, T1–T9 + T1b, T1c; megvalósítás fo
 
 - M0-T5 Bejelentkezés: argon2, szerveroldali session, alapértelmezett tiltás, CSRF, login rate limit, `hash-password` (`feat/api-auth`): merge-elve (`--no-ff`). Tester, reviewer és security VERDICT: APPROVE. A diff 1517 sor volt (limit fölött): egyszeri emberi kivétellel merge-elve (`docs/plan/M0.md` 12. döntés).
 
+- M0-T8 Login oldal, route guard, kijelentkezés, rendszerállapot-kártya (`feat/web-login-health`): merge-elve (`--no-ff`). Tester, reviewer és security VERDICT: APPROVE. A T7 T8-ra halasztott pontjai lezárva.
+
 ## Folyamatban
 - (nincs)
 
 ## Következő feladat
-- Következő: T8 (`feat/web-login-health`). Utána a T3 (`feat/db-bootstrap`, védett fájlok), amely az ember séma-döntéseire vár (FK `ON DELETE`; `created_at` a runs/jobs/agent_versions táblán). Végül a T9 (ember jóváhagy, védett fájlokat érint).
+- Következő: a T3 (`feat/db-bootstrap`, védett fájlok), amely az ember séma-döntéseire vár (FK `ON DELETE`; `created_at` a runs/jobs/agent_versions táblán). Végül a T9 (ember jóváhagy, védett fájlokat érint).
 
 ## Blokkolók / nyitott kérdések
 - Az emberi döntések megszülettek (2026-11-30, lásd `docs/plan/M0.md` vége).
@@ -58,7 +60,7 @@ M0 – Váz (tervezve: `docs/plan/M0.md`, T1–T9 + T1b, T1c; megvalósítás fo
   - T9: Bun `maxRequestBodySize`.
   - M1: útvonalankénti törzs-limit az import/export végpontokra.
   - M3 előtt: megmaradt redakciós hézagok (többes számok, `*_ROTATED`/`*_LEGACY`, `passcode`/`otpCode`/`pinCode`, `session_id`, `SMTPPASS`); a duplikált redakciós tesztek összevonása.
-- **M0-T7 halasztott pontok** (forrás: `docs/handoff/M0-T7-reviewer.md`):
+- **M0-T7 halasztott pontok** (a T8-ra szóló részük LEZÁRVA a T8-ban; az M1-es pontok nyitottak) (forrás: `docs/handoff/M0-T7-reviewer.md`):
   - T8: az api-kliens a nem SPEC-formátumú, nem JSON hibákat (pl. proxy 503) tipizált hibává alakítsa, unit teszttel; `./health` alútvonal-export a `@agent-studio/shared`-ben; `inheritAttrs: false` + `v-bind="$attrs"` a mezőkomponenseken (`Input`, `Select`, `Textarea`); `.data` a `.gitignore`-ba.
   - M1 (az első Modalt használó feladat elé): Modal fókuszcsapda és háttér-görgetés tiltása; DOM komponensesztek (happy-dom + `@vue/test-utils`), a statikus Modal/Tabs ellenőrzések cseréje.
 

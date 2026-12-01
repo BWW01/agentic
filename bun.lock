@@ -39,6 +39,7 @@
       "name": "@agent-studio/web",
       "version": "0.0.0",
       "dependencies": {
+        "@agent-studio/shared": "workspace:*",
         "nuxt": "^3.21.11",
         "vue": "^3.5.46",
         "vue-router": "^4.6.4",
