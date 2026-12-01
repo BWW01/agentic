@@ -213,3 +213,48 @@ Ezen felül két **közepes** és több **alacsony** találatom van. A spike (M3
 - **Security-reviewer:** a módosított ADR újraellenőrzése, új commit-hash-sel.
 
 VERDICT: CHANGES_REQUESTED
+
+---
+
+## Újraellenőrzés (7e4ce78)
+
+Átnézett commit: 7e4ce781829c5c6167af66fa8403d10f699939ad
+
+### Összefoglaló
+A revízió minden találatot kezel. Az 1. találatnál az ember kifejezetten elfogadta a kockázatot ("Csak szélesebb figyelmeztetés"); ezt dokumentált döntésként kezelem, és nem blokkolok rá újra. Ellenőriztem, hogy a figyelmeztetés szövege és a kockázat-nyilvántartás pontos-e: igen. Kritikus vagy magas súlyosságú nyitott találat nincs. Három alacsony vagy információs megjegyzést hagyok (lent), egyik sem blokkoló.
+
+### Mit csináltam
+- Átnéztem a `git diff 2aa62bf 7e4ce78` változásait: ADR 0011 (teljes új szöveg), SPEC 5.2, 7.3, 7.5, 7.7, 12, valamint az architect handoff.
+- Találatonként ellenőriztem a javítást:
+
+| # | Eredeti súlyosság | Állapot | Hol |
+|---|---|---|---|
+| 1 | magas | **Emberi kockázat-elfogadás, rögzítve.** A figyelmeztetés pontos: kimondja, hogy a runner OS-felhasználója által olvasható **bármely** fájl a DeepInfrához kerülhet, és név szerint említi a `~/.claude` tokent és az AgentStudio `.env`-jét (`MASTER_KEY`, `DATABASE_URL`). Azt is kimondja, hogy nincs technikai korlátozás. A kockázat-nyilvántartás a "minőségileg új" indoklást is tartalmazza. A dev-setup ajánlás (külön OS-felhasználó, `.env` a `WORKSPACE_ROOTS`-on kívül) helyesen jelzi, hogy ez csak a véletlen expozíciót csökkenti. Az M2 elfogadási feltétele a figyelmeztetés megjelenése. | ADR "Kockázat: adatkezelés és host-fájlok", "Emberi döntések", 11. pont; SPEC 5.2, 7.5 utolsó pont, 12 (M2 ✅) |
+| 2 | magas | **Javítva.** Minden módban `settingSources: []` és `strictMcpConfig: true` (fail-closed). A `CLAUDE.md` a DB-ből, system promptként megy, így az `@import` nem bomlik ki. Bekerült a `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1`. A `MANAGED_BY_HOST` második rétegként marad, és a hatóköre pontosan le van írva. A spike csak bizonyítékkal lazíthat. Unit teszt is van rá. | ADR 5.d, Kutatás 4.; SPEC 7.3 |
+| 3 | közepes | **Javítva.** Minden SDK-hívás előtt `lstat`-tal ellenőrzi: nem symlink (a szülők sem), a runner felhasználójáé, `0700`, nincs benne tiltott fájl. Eltérés esetén `paused`, a fájl tartalmát nem naplózza. A `RUNNER_STATE_DIR` `~`-kifejtése és az abszolút útvonal is kezelve van. | ADR 5.e, 9.; SPEC 7.5 |
+| 4 | közepes | **Kezelve.** Spike 7. pont (kanári-próba), az eredmény a dev-setupba kerül. Az rc-fájlok fájlként amúgy is olvashatók, így ez az 1. pontban elfogadott kockázat része. | ADR spike 7., 11. pont |
+| 5 | alacsony | **Javítva.** Runner-oldali ellenőrzés: a provider egyezik a móddal, és a kulcsban kis- és nagybetűtől függetlenül sehol nincs `sk-ant-`. A mentéskori szabály is "bárhol tartalmazza". A `model_map` Zod-dal újravalidálódik. A `runs.engine_config` snapshot a run indulásakor rögzül. A credential nem módosítható. | ADR 2., 5.f, 6. |
+| 6 | alacsony | **Javítva.** Kicsomagolt, streamelt 2 MiB, a body olvasására is érvényes timeout, ≤ 5000 bejegyzés, tételenkénti Zod, felső korlátok, single-flight, negatív cache, fix hibaüzenet upstream-szöveg nélkül. A runner health-lekérése ugyanezekkel a korlátokkal fut. | ADR 3. "Modell-lista végpont", 8. |
+| 7 | alacsony | **Javítva.** Redaktálja a pontos értéket és a base64, base64url és URL-kódolt alakot. A redakció a RunEventre, a pino-logra, a `jobs.last_error`-ra és az állapotüzenetekre is vonatkozik; az SDK stderr-je nem kerül nyersen logba. | ADR 7. |
+| 8 | alacsony | **Javítva.** `/^claude-/i`, spike 8. pont. A `settingSources: []` a projekt `.claude/agents/` fájljait is kizárja. | ADR 3., spike 8. |
+| 9 | alacsony | **Javítva.** Az ember futtatja; a kulcs stdin-ről jön; eldobható repó; költési korlát; rotáció; agent nem látja; nincs fejléc-log. | ADR "Emberi döntések" |
+| 10 | info | **Javítva.** Spike 3. pont. | ADR spike 3. |
+
+- **Pozitív többlet:**
+  - az allowlist a runner **minden** gyerekfolyamatára vonatkozik (done-check, integrációs git, health), és van rá lint- vagy tesztszabály;
+  - az `SSH_AUTH_SOCK` csak a git-parancsokat illeti;
+  - élesítési kapu: a spike 1., 3., 4. és 5. pontja a valódi `buildEngineEnv`-vel újrafut.
+- **A T6 security 1. és 2. lezárásának leírása pontos:** az ADR kimondja, hogy a `.env` fájlként olvasható marad.
+
+### Nyitott kérdések / kockázatok (nem blokkoló)
+1. **Alacsony – a figyelmeztetés felsorolása.** A SPEC 5.2 szövege a `~/.claude` tokent és a `.env`-et megnevezi, az SSH-kulcsokat és a felhő-credentialöket (`~/.ssh`, `~/.aws`, `~/.config/gcloud`) nem. Ezeket csak az ADR kockázati része említi. Az "bármely fájl" megfogalmazás jogilag lefedi őket, de az M2-MP4-ben érdemes kiegészíteni: „…SSH-kulcsok és felhő-hitelesítések…”. Ha a spike 7. pontja igazolja, hogy a shell-snapshot átviszi az rc-exportokat, az is kerüljön bele.
+2. **Információ – a `settingSources: []` nem zárja ki a rendszerszintű managed settingst** (pl. `/etc/claude-code/managed-settings.json`). Ezt az üzemeltető kontrollálja, ezért nem támadási felület, de ha létezik, felülírhat env-et vagy hookot. A spike 5. pontja rögzítse, hogy a runner gépén nincs ilyen fájl, vagy hogy mi van benne.
+3. **Információ – a `/proc/self/environ` a `Read` eszközzel olvasható.** Az aktív kulcs így a tool-eredménybe kerülhet. A kulcs ugyanahhoz a szolgáltatóhoz megy, amelyik kibocsátotta, és a RunEventben redaktálódik. Az ADR "Kockázat: a kulcs a Bash eszközből" pontja ezt rögzíti. Nincs további teendő.
+
+### Következő lépésnek
+- **Integrator:** biztonsági szempontból a docs-branch merge-elhető.
+- **M1-MP1, M1-MP2a, M1-MP3, M2-MP4, M3-MP5, M3-MP6 security review:** az implementációt a fenti invariánsokhoz és unit tesztekhez kell mérni.
+- **M2-MP4:** érdemes megfontolni az 1. pont szövegkiegészítését.
+- **M3-MP0:** a spike 5. pontjába kerüljön be a managed settings ellenőrzése (2. pont).
+
+VERDICT: APPROVE

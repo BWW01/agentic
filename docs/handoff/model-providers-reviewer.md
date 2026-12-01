@@ -91,3 +91,60 @@ A terv alapvetően jó. Egy motor marad, a SPEC 2.3 nem sérül, az `ANTHROPIC_B
 - **Integrator:** a branch a `main` előtti bázisról indul (`b89a267`), de konfliktus nélkül merge-elhető. Védett fájl nincs a diffben.
 
 VERDICT: CHANGES_REQUESTED
+
+---
+
+## Újraellenőrzés (7e4ce78)
+
+Átnézett commit: 7e4ce781829c5c6167af66fa8403d10f699939ad
+
+### Összefoglaló
+Mindkét blokkoló pont megoldódott.
+- Az ADR státusza elfogadott, spike-kapuval. A „setup” értelmezését és a spike kulcskezelését (az ember futtatja, keret, stdin, rotáció) az „Emberi döntések” rész rögzíti.
+- Az allowlist a runner minden gyerekfolyamatára vonatkozik (SDK, done-check, integrációs git- és check-parancsok, health). A T6 1. találatának lezárását az ADR pontosan szűkíti: az env-öröklés zárul, a `.env` fájlként olvasható marad, és ezt az ember elfogadta.
+
+A nem blokkoló pontjaim közül szinte mindegyik bekerült. Új blokkoló problémát nem találtam.
+
+### Mit csináltam
+- Átnéztem a `git diff 2aa62bf 7e4ce78` kimenetét (`SPEC.md`, ADR 0011, architect handoff), és újraolvastam a teljes ADR-t.
+- Ellenőriztem:
+  - Az M0 szakasz változatlan.
+  - Védett fájl nincs a diffben.
+  - A worktree tiszta.
+  - A SPEC új szövegei (4.1 `engine_config`, 5.2/5.3 figyelmeztetések, 7.2/7.3/7.5/7.7, 8.1, 9., 10., 12., 13.) mind `[ADR 0011]` jelölést kaptak, és egyeznek az ADR 5–12. pontjával.
+- **`settingSources` alapértéke:** a [C9] oldalt most sem tudtam megnyitni, mert nincs webes eszközöm. Elfogadom az architect forrással alátámasztott állítását a saját, ellenőrizetlen emlékezetemmel szemben. A kérdés a terv szempontjából már mellékes: az 5.d minden módban kifejezetten `settingSources: []`-t ad, és erre unit teszt is van. A terv így nem függ az alapértéktől.
+
+### Blokkoló problémák
+Nincs.
+
+### Nem blokkoló javaslatok
+1. **Pontatlan „ugyanaz” a health-env leírásában** (`0011:236`).
+   - A health-parancs a bázis-env-et és az örökölt `CLAUDE_CONFIG_DIR`-t kapja. A `subscription` engine-env ezen felül a `CLAUDE_CODE_*`/`DISABLE_AUTOUPDATER` kapcsolókat is tartalmazza, és az SDK `settingSources: []`-szel fut.
+   - A `claude auth status` CLI viszont a user settingset is beolvashatja (pl. egy `~/.claude/settings.json` `env`/`apiKeyHelper`). Ezért a health ritkán eltérő `authMethod`-ot mutathat, mint amit a session ténylegesen használ.
+   - Javaslat: „azonos config könyvtár” legyen a megfogalmazás, és az M3-MP5 vagy a spike 5. pontja vegye fel ezt az eltérést.
+2. **A tiltott fájlok listája hamis riasztást adhat** (`0011:285`). Ha a Claude Code első futáskor vagy később maga hoz létre `settings.json`-t az izolált config könyvtárban, minden második run `paused` lesz. Javaslat: a spike 13. pontja kifejezetten rögzítse, milyen fájlokat hoz létre a CLI a könyvtárban.
+3. **Az M3-MP5 mérete.**
+   - A feladat sokat fog össze: három env-builder, SDK-opciók, config-könyvtár-ellenőrzés, `RUNNER_STATE_DIR`, run-snapshot, modell-feloldás, kódolt redakció, a health átállítása, mindez tesztekkel. Ez valószínűleg 1500 sor fölé megy.
+   - A `start_run` snapshot a job queue-tól is függ.
+   - Javaslat: az M3-tervező előre bontsa két feladatra, például:
+     - MP5a: env-builderek, SDK-opciók, config könyvtár;
+     - MP5b: feloldás, snapshot, redakció.
+4. **A kódolt alakú redakció korlátja** (`0011:315`). A kulcs önálló base64 alakja nem egyezik meg annak a base64-szövegnek a részletével, amely egy hosszabb tartalomba ágyazott kulcsot kódol (pl. `user:kulcs`). A kódolt alakú redakció ezért csak az önállóan kódolt kulcsot fogja meg. Ez nem hiba, de az M3-MP5 tesztjei ne ígérjenek ennél többet.
+5. **A `fable` és a `default` leképezése.** Mindkettő a `model_map.default`-ra képeződik (`0011:182`). Ez tudatos és elfogadható döntés; csak az UI-szöveg jelezze, hogy DeepInfra projektben a `fable` nem külön slot.
+
+### Ami jó
+- Jó a fail-closed alapállás (`settingSources: []`, `strictMcpConfig`, `CLAUDE_CODE_DISABLE_AUTO_MEMORY`). Lazítani csak tételes spike-bizonyítékkal lehet, szigorítani bizonyíték nélkül is.
+- A run-szintű `engine_config` snapshot kizárja, hogy egy futó run adatai a projekt módosítása miatt csendben harmadik félhez kerüljenek.
+- A config könyvtárat a runner `lstat`-alapú, symlink-, tulajdonos- és jogosultság-ellenőrzéssel vizsgálja. Hiba esetén nincs automatikus törlés.
+- A spike-lista 14 pontja ellenőrizhető, és a kulcskezelési szabályok (stdin, eldobható repó, rotáció, agent nem látja a kulcsot) megfelelnek a `CLAUDE.md` biztonsági szabályainak.
+- A host-fájl kockázatot az ember az eredeti döntésével („Csak szélesebb figyelmeztetés”) fogadta el. A UI-szöveg (SPEC 5.2) ezt a teljes terjedelmében kimondja.
+
+### Nyitott kérdések / kockázatok
+- A hivatkozott URL-eket továbbra sem ellenőriztem, mert nincs webes eszközöm. A vélemény a belső konzisztenciára épül.
+- A `deepinfra` mód nem támogatott útvonal, és a host-fájlok expozíciója emberi döntéssel elfogadott kockázat. Egyik sem reviewer-döntés.
+
+### Következő lépésnek
+- **Integrator:** merge a szokásos kapukkal. A diffben nincs védett fájl. A branch konfliktus nélkül merge-elhető a `main`-re. A `PROGRESS.md`-be kerüljön be: az M1-MP1…MP3 az M1-tervbe, az M3-MP0 és az M3-MP5 pedig M3-előfeltételként.
+- **M3-tervező:** az 1–3. javaslat, a spike-ban, illetve a feladatbontásban.
+
+VERDICT: APPROVE
