@@ -14,7 +14,14 @@ cp .env.example .env
 chmod 600 .env
 ```
 Töltsd ki (a `.env` soha nem kerül commitba és az image-be sem, lásd `.dockerignore`):
-- `POSTGRES_PASSWORD`: csak URL-biztos karakterek, pl. `openssl rand -hex 24`. Ugyanezt írd a `DATABASE_URL` és a `TEST_DATABASE_URL` jelszó-részébe is.
+- `POSTGRES_PASSWORD`: csak URL-biztos karakterek, pl. `openssl rand -hex 24`. Ugyanezt írd a `DATABASE_URL` és a `TEST_DATABASE_URL` jelszó-részébe is: a három értéknek mindig egyeznie kell.
+
+  **Figyelem:** a Postgres image a jelszót csak a volume **első létrehozásakor** állítja be. Ha később átírod a `POSTGRES_PASSWORD`-öt, a meglévő adatbázis a régi jelszót várja, és a `bun run db:migrate` ezt írja: `db:migrate failed: authentication failed … (28P01)`. Ilyenkor:
+  - ha nincs megőrzendő adat: `docker compose down -v`, majd újraindítás (a volume törlődik, az új jelszóval jön létre);
+  - különben állítsd át a jelszót a konténerben (a `\password` kétszer rejtetten kéri, nem kerül a shell historyba), utána a három érték egyezzen:
+    ```sh
+    docker compose exec db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "\password $POSTGRES_USER"'
+    ```
 - `SESSION_SECRET` (legalább 32 karakter):
   ```sh
   openssl rand -hex 32
@@ -69,6 +76,7 @@ A gyökér `.env`-et használja. 5 másodpercenként heartbeatet ír, 60 másodp
 ```sh
 bun run test:db
 ```
+**Figyelem:** a sima `bun test` is lefuttatja a DB-teszteket, ha a `TEST_DATABASE_URL` be van állítva. A Bun a gyökér `.env`-et automatikusan betölti, így kitöltött `.env` mellett ez mindig így van. A DB-tesztek a teszt-adatbázist migrálják és **minden táblát kiürítenek** (`TRUNCATE`). A guard csak `_test` végű, a `DATABASE_URL`-étől eltérő adatbázist fogad el, `database`/`db`/`user`/`options` query paraméter nélkül, és a `DATABASE_URL` adatbázisneve nem végződhet `_test`-re. DB nélküli futtatás: `bun --no-env-file test` (ha a `TEST_DATABASE_URL` a shellben sincs exportálva).
 Az `agent_studio_test` adatbázist az init script csak **üres volume** első indításakor hozza létre. Meglévő volume-nál egyszer hozd létre kézzel (az egyszeres idézőjel miatt a változókat a konténer fejti ki):
 ```sh
 docker compose exec db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "CREATE DATABASE agent_studio_test"'
