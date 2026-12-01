@@ -1,0 +1,64 @@
+// Pure helpers only: this directory is unit-tested with `bun test`, so no Nuxt or Vue imports.
+import { CLIENT_ERROR_CODES, isApiError } from './api-client';
+
+// TODO(T5): client-side copy of the T5 auth contract (docs/plan/M0.md T5). Replace these with
+// the schemas of `@agent-studio/shared` (src/auth.ts, T5) once T5 is merged.
+/** `POST /auth/login` body. */
+export interface LoginRequest {
+  password: string;
+}
+/** `GET /auth/me` 200 body. */
+export interface MeResponse {
+  authenticated: true;
+}
+/** Error codes of the auth routes (SPEC 6 error format). */
+export const AUTH_ERROR_CODES = {
+  invalidCredentials: 'INVALID_CREDENTIALS',
+  rateLimited: 'RATE_LIMITED',
+  unauthenticated: 'UNAUTHENTICATED',
+} as const;
+// End of the T5 contract copy.
+
+export function isMeResponse(value: unknown): value is MeResponse {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    (value as { authenticated?: unknown }).authenticated === true
+  );
+}
+
+/** `unknown`: not checked yet in this page load. Never persisted (no storage, ADR 0007). */
+export type AuthState = 'unknown' | 'authenticated' | 'anonymous';
+
+export const LOGIN_ROUTE = '/login';
+export const HOME_ROUTE = '/';
+
+/**
+ * Route guard decision: the target path to redirect to, or null to let the navigation through.
+ * Every page except `/login` needs a session (deny by default); a logged-in user skips `/login`.
+ */
+export function authRedirect(toPath: string, state: Exclude<AuthState, 'unknown'>): string | null {
+  const isLogin = toPath === LOGIN_ROUTE || toPath === `${LOGIN_ROUTE}/`;
+  if (isLogin) return state === 'authenticated' ? HOME_ROUTE : null;
+  return state === 'authenticated' ? null : LOGIN_ROUTE;
+}
+
+/** The Hungarian message shown on the login page for a failed `POST /auth/login`. */
+export function loginErrorMessage(error: unknown): string {
+  if (!isApiError(error)) return 'Váratlan hiba történt. Próbáld újra.';
+  if (error.code === AUTH_ERROR_CODES.invalidCredentials || error.status === 401) {
+    return 'Hibás jelszó';
+  }
+  if (error.code === AUTH_ERROR_CODES.rateLimited || error.status === 429) {
+    const wait =
+      error.retryAfterSeconds !== null && error.retryAfterSeconds > 0
+        ? `Próbáld újra ${error.retryAfterSeconds} másodperc múlva.`
+        : 'Várj egy percet, és próbáld újra.';
+    return `Túl sok sikertelen próbálkozás. ${wait}`;
+  }
+  if (error.status === 400) return 'Add meg a jelszót (legfeljebb 1024 karakter).';
+  if (error.code === CLIENT_ERROR_CODES.network || error.code === CLIENT_ERROR_CODES.unavailable) {
+    return 'A szerver nem érhető el. Próbáld újra később.';
+  }
+  return 'Váratlan hiba történt. Próbáld újra.';
+}

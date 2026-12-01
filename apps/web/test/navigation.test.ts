@@ -13,8 +13,11 @@ function pageExists(path: string): boolean {
 }
 
 describe('navItems', () => {
-  test('lists only the overview page for now, in Hungarian', () => {
-    expect(navItems).toEqual([{ to: '/', label: 'Áttekintés' }]);
+  test('lists the overview and the settings page, in Hungarian', () => {
+    expect(navItems).toEqual([
+      { to: '/', label: 'Áttekintés' },
+      { to: '/settings', label: 'Beállítások' },
+    ]);
   });
 
   test('every entry points to an existing page', () => {

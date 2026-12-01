@@ -9,6 +9,7 @@
     "typecheck": "bunx --bun nuxi typecheck && bunx --bun tsc -p tsconfig.test.json"
   },
   "dependencies": {
+    "@agent-studio/shared": "workspace:*",
     "nuxt": "^3.21.11",
     "vue": "^3.5.46",
     "vue-router": "^4.6.4"
