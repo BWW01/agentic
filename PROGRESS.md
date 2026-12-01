@@ -14,6 +14,7 @@ M0 – Váz (tervezve: `docs/plan/M0.md`, T1–T9 + T1b, T1c; megvalósítás fo
 - Push-policy (`feat/push-policy`): az integrator a sikeres merge után pushol a `main`-t az `origin`-ra (szabályok: `CLAUDE.md`, `.claude/agents/integrator.md`, `docs/plan/M0.md` 9. döntés).
 - Szabály-merge: integrator merge-kapu és `Átnézett commit` hash-ek (`feat/integrator-final-review`), valamint az orchestrator push-joga az integrator hiánya esetén (`feat/orchestrator-push`). Csak szabályok/dokumentáció, kód nincs.
 - Szabály-merge: worktree-helyek a reviewer/security/tester szabályokban és szigorúbb orchestrator-push feltételek (`feat/agent-locations`). Csak szabályok, kód nincs.
+- M0-T6 Runner heartbeat és `claude auth` ellenőrzés (`feat/runner-heartbeat`): merge-elve (`--no-ff`). Tester, reviewer és security VERDICT: APPROVE.
 
 ## Folyamatban
 - (nincs)
@@ -44,3 +45,8 @@ M0 – Váz (tervezve: `docs/plan/M0.md`, T1–T9 + T1b, T1c; megvalósítás fo
   - 8. találat: process-szintű unhandled error handler.
 - **T3 jegyzet:** `API_HOST` kerüljön a `.env.example`-be, és futtatandó a `test:db`.
 - **T9 jegyzet:** compose-ban `API_HOST=0.0.0.0` a port publikálása nélkül; healthcheck timeout > 3 s; `/health` pool/`statement_timeout` keményítés (6. találat).
+- **M0-T6 halasztott biztonsági pontok** (forrás: `docs/handoff/M0-T6-security.md`):
+  - T9: a runner SIGTERM-je `bun --filter`-en át nem jut el hozzá; a gyökér script hívja közvetlenül a runnert.
+  - T9: az exec stdout-olvasását nem köti a timeout, ha egy unoka-folyamat tartja a pipe-ot.
+  - M3, az első SDK-session előtt: a gyerekfolyamat env allowlistje; `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_BASE_URL` és `CLAUDE_CODE_USE_*` eltávolítása (SPEC 7.5 módosítás és ADR kell); rögzített cwd; abszolút `claude` útvonal; process-group kill.
+  - T8 vagy api feladat: szigorú `loginExpiresAt`/`authMethod` validáció az api-ban.
