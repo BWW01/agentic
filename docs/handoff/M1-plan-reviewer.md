@@ -212,3 +212,27 @@ Egy új, kicsi függőségi hiba maradt (lent, 1.). A branch továbbra is csak d
 - A `PROGRESS` hozzárendelési tábla teljes.
 
 VERDICT: CHANGES_REQUESTED
+
+---
+
+## Újraellenőrzés (7a1263f)
+
+Átnézett commit: 7a1263f50533ab8a83b509b78e3a0c0b8e2fab9a
+
+### Összefoglaló
+Csak az előző kör egyetlen blokkoló pontját ellenőriztem (`git diff 9e9f8b0 7a1263f -- docs/plan/M1.md`). A `docs/plan/M1.md`-n kívül csak ez a handoff változott. Mindkét függőségi hiány javítva, új probléma nem került be.
+
+### A blokkoló pont állapota
+- **T3 → T1:** rendben.
+  - A táblában a T3 függősége most a T1 (`M1.md:30`), és a T3 szakasza is kapott egy **Függ** sort (`:277`).
+  - A T3 kikerült az 1. hullámból, és a 2. hullám elején, a T4 előtt áll (`:64-65`).
+  - A kritikus út most: T1 → T3 → T4 → T9 → T10a/T14 (`:71`).
+- **T10b → T4:** rendben. A táblában (`:38`), a hullámtáblában (`:67`) és a szakasz **Függ** sorában (`:590`) is szerepel a T4.
+
+### Blokkoló problémák
+Nincs.
+
+### Nem blokkoló javaslatok
+1. **`M1.md:81`:** a megosztott fájlok táblája szerint a T1 és a T3 „pontosan ugyanazt a sort” veszi fel a `packages/shared/package.json`-ba. Mivel a T3 most a T1 után indul, a wildcard export már a bázisában lesz. Ez a sor, és a T3 „Érintett fájlok” listájában a `package.json` (`:234`), egyszerűsíthető: a T3 csak ellenőrzi az exportot. Ártalmatlan, nem okoz ütközést.
+
+VERDICT: APPROVE
