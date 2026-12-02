@@ -1,8 +1,8 @@
 # PROGRESS
 
 ## Aktuális mérföldkő
-M1 – a következő, tervezése az architect feladata. Az M0 (Váz) KÉSZ: T1–T9 + T1b, T1c; a SPEC 12 elfogadási feltétele végponttól végpontig ellenőrizve (developer és tester).
-Az ADR 0011 (DeepInfra modell-providerek) elfogadott terv; az M1 tervezésénél be kell vonni (lásd Következő feladat).
+M1 – megtervezve (`docs/plan/M1.md`, 17 feladat, ADR 0012–0016, az ADR 0011 kiegészítve; reviewer és security APPROVE). Az M0 (Váz) KÉSZ: T1–T9 + T1b, T1c; a SPEC 12 elfogadási feltétele végponttól végpontig ellenőrizve (developer és tester).
+Az ADR 0011 feladatai (MP1, MP2a, MP2b, MP3) az M1 tervbe beépítve (T2, T11, T12, T13, T14).
 
 ## Kész
 - Döntések: Tailwind (ADR 0001), runner a hoston + előfizetéses mód alapértelmezetten (ADR 0002), automatikus integráció az integrator agenttel (ADR 0004, felváltja a 0003-at)
@@ -29,26 +29,30 @@ Az ADR 0011 (DeepInfra modell-providerek) elfogadott terv; az M1 tervezésénél
 - Pre-M1 keményítés, 11 kis pont (`feat/pre-m1-hardening`): host middleware 403 értelmezhetetlen URL-re és mindig engedett loopback literálok, `db:migrate` SQLSTATE-hibaüzenet, szigorúbb teszt-DB guard, health poll timeout/abort, akadálymentes login hiba és „szerver nem érhető el”, `ApiErrorCode` típus, `no-floating-promises` és csak-`parseJsonBody` lint, `dev-setup` jegyzetek. Tester, reviewer és security VERDICT: APPROVE.
 - ADR 0011 DeepInfra modell-providerek (`feat/model-providers`): elfogadott terv, csak dokumentáció (ADR + SPEC `[ADR 0011]` jelölésű módosítások), kód nincs. Reviewer és security újra-review után VERDICT: APPROVE. A `deepinfra` mód engedélyezése az M3-MP0 spike-hoz kötött, amit az ember a saját kulcsával futtat.
 
+- M1 terv (`feat/m1-plan`): `docs/plan/M1.md` (17 feladat), ADR 0012–0016, ADR 0011 kiegészítés, SPEC `[ADR 0012]`–`[ADR 0016]` jelölések. Csak dokumentáció, kód nincs. Reviewer (3 kör) és security VERDICT: APPROVE.
+
 ## Folyamatban
 - (nincs)
 
 ## Következő feladat
+- **M1, 1. hullám: T1, T2, T7, T15** (`docs/plan/M1.md`, Párhuzamosítás). A T2 (migráció), T15 (compose, `.env.example`) és T16 (DB szerepkör, migráció) védett fájlt érint: **a merge-ükhöz emberi jóváhagyás kell, ez még NEM született meg** (a T2 diff-limit-kivételét is tartalmaznia kell, lásd a terv T2 megjegyzését).
+- A lent felsorolt pre-M1 tételek közül a terv hozzárendelési táblája (`docs/plan/M1.md`, „A `PROGRESS.md` tételeinek hozzárendelése”) által lefedettek: **T-hez rendelve** (T1, T6, T7, T15, T16 szerint). Lezárásuk az adott T merge-ével történik.
 - Az M1 megtervezése (architect). A „Kis követő feladat (M1 előtt)” lista (`feat/pre-m1-hardening`) KÉSZ; a megmaradt és új halasztott pontok lent.
 - **Következő kis követő feladat vagy M1 keményítési feladat** (forrás: `docs/handoff/pre-m1-hardening-security.md`, `pre-m1-hardening-reviewer.md`):
-  - a teszt-DB URL dekódolt query kulcsaiban és értékeiben vezérlőkarakter (NUL stb.) elutasítása, és query-név allowlist a guardban és az `assertDatabaseUrl`-ban (pre-M1 security L1, a NUL-bájtos megkerülést a szerveroldali ellenőrzés fogta meg);
-  - a törzsolvasás lint szabály bővítése: destructuring/aliasing, számított tagelérés, `no-restricted-imports` a `hono/validator` és `@hono/zod-validator` ellen, a `files` bővítése `apps/api/src/**`-ra (security L2);
-  - a login JSON 503 válaszánál „A szerver nem érhető el” üzenet a „Váratlan hiba” helyett (reviewer 1.);
-  - a runner-kiesés becslésének egységesítése: `dev-setup` kb. 20 s, PROGRESS kb. 25 s;
-  - csatlakozási timeout a `db:migrate`-nek (security I3);
-  - ADR 0009 frissítése az új kódokra;
-  - a stale kommentek a védett fájlokban (`docker-compose.yml:48`, `.env.example:33-34`: a 127.0.0.1 már nem kötelező az api-nál): ember jóváhagyás kell.
-- **M1 infra feladat (védett fájlok, emberi jóváhagyás):** a caddy konténer 127-es kilépési kóddal leállt egy Docker Desktop újraindítás után, és kézi `docker compose up -d caddy` kellett. Ellenőrizni a restart policy-t és a `depends_on`-t, hogy magától helyreálljon.
+  - [T16-hoz rendelve] a teszt-DB URL dekódolt query kulcsaiban és értékeiben vezérlőkarakter (NUL stb.) elutasítása, és query-név allowlist a guardban és az `assertDatabaseUrl`-ban (pre-M1 security L1, a NUL-bájtos megkerülést a szerveroldali ellenőrzés fogta meg);
+  - [T1-hez rendelve] a törzsolvasás lint szabály bővítése: destructuring/aliasing, számított tagelérés, `no-restricted-imports` a `hono/validator` és `@hono/zod-validator` ellen, a `files` bővítése `apps/api/src/**`-ra (security L2);
+  - [T7-hez rendelve] a login JSON 503 válaszánál „A szerver nem érhető el” üzenet a „Váratlan hiba” helyett (reviewer 1.);
+  - [T15-höz rendelve] a runner-kiesés becslésének egységesítése: `dev-setup` kb. 25 s (a PROGRESS-ben egységesen kb. 25 s, ADR 0015 9.);
+  - [T15-höz rendelve] csatlakozási timeout a `db:migrate`-nek (security I3);
+  - [lezárva: ADR 0014] ADR 0009 frissítése az új kódokra;
+  - [T15-höz rendelve] a stale kommentek a védett fájlokban (`docker-compose.yml:48`, `.env.example:33-34`: a 127.0.0.1 már nem kötelező az api-nál): ember jóváhagyás kell.
+- **M1 infra feladat [T15-höz rendelve] (védett fájlok, emberi jóváhagyás):** a caddy konténer 127-es kilépési kóddal leállt egy Docker Desktop újraindítás után, és kézi `docker compose up -d caddy` kellett. Ellenőrizni a restart policy-t és a `depends_on`-t, hogy magától helyreálljon.
 - **Szabály követő feladat** (forrás: `docs/handoff/integrator-msg-reviewer.md` 1-4. pont):
   - `--no-edit` csak szerkesztőt nyitó parancsokon;
   - temp fájlok a repón kívül;
   - `GIT_TERMINAL_PROMPT=0` a pushhoz;
   - teljes példaparancs a merge-hez.
-- **Az M1 tervezőjének be kell vennie az ADR 0011 (`docs/decisions/0011-model-providers-deepinfra.md`) feladatait:** MP1 (séma + migráció, védett fájl, emberi jóváhagyás kell), MP2a (credentials API + AES segéd), MP2b (UI), MP3 (modell-lista + agent model mező).
+- **[Beépítve az M1 tervbe: T2, T11, T12, T13, T14]** Az ADR 0011 (`docs/decisions/0011-model-providers-deepinfra.md`) feladatait:** MP1 (séma + migráció, védett fájl, emberi jóváhagyás kell), MP2a (credentials API + AES segéd), MP2b (UI), MP3 (modell-lista + agent model mező).
 - **ADR 0011 halasztott, nem blokkoló review-pontok** (forrás: `docs/handoff/model-providers-reviewer.md`, `model-providers-security.md`):
   - M2-MP4: az figyelmeztető szövegben nevezze meg az SSH és a felhő (cloud) credentialeket is;
   - M3-MP0 spike: legyen benne managed-settings ellenőrzés;
