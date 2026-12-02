@@ -2,7 +2,7 @@ import type { Context, ErrorHandler, MiddlewareHandler, NotFoundHandler } from '
 import { HTTPException } from 'hono/http-exception';
 import type { z } from 'zod';
 import { apiError } from '@agent-studio/shared';
-import type { Logger } from '@agent-studio/shared';
+import type { ApiErrorCode, Logger } from '@agent-studio/shared';
 
 export const INTERNAL_MESSAGE = 'Belső szerverhiba';
 export const NOT_FOUND_MESSAGE = 'A kért útvonal nem található';
@@ -117,7 +117,7 @@ export function isAbortError(err: unknown): boolean {
 }
 
 export interface ClientError {
-  code: string;
+  code: ApiErrorCode;
   message: string;
 }
 

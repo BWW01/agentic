@@ -1,35 +1,24 @@
 <script setup lang="ts">
 import { definePageMeta } from '#imports';
-import { ref } from 'vue';
+import { nextTick, ref, useTemplateRef } from 'vue';
 import { useAuth } from '~/composables/useAuth';
-import { loginErrorMessage } from '~/utils/auth';
+import { SERVER_UNREACHABLE_MESSAGE } from '~/utils/auth';
+import { createLoginSubmit } from '~/utils/login-form';
 
 definePageMeta({ layout: false });
 
-const { login } = useAuth();
+const { login, unreachable } = useAuth();
 
 // Kept only in this ref while the form is open: never stored, logged or put in the URL.
 const password = ref('');
 const error = ref<string | null>(null);
 const submitting = ref(false);
+const passwordField = useTemplateRef<{ focus: () => void }>('password-field');
 
-async function onSubmit() {
-  if (submitting.value) return;
-  if (password.value === '') {
-    error.value = 'Add meg a jelszót.';
-    return;
-  }
-  submitting.value = true;
-  error.value = null;
-  try {
-    await login(password.value);
-  } catch (err) {
-    error.value = loginErrorMessage(err);
-  } finally {
-    password.value = '';
-    submitting.value = false;
-  }
-}
+const onSubmit = createLoginSubmit(
+  { password, error, submitting },
+  { login, afterRender: nextTick, focusPassword: () => passwordField.value?.focus() },
+);
 </script>
 
 <template>
@@ -39,9 +28,17 @@ async function onSubmit() {
         <h1 class="text-lg font-semibold text-slate-900">AgentStudio</h1>
         <p class="mt-1 text-sm text-slate-500">Jelentkezz be az admin jelszóval.</p>
       </template>
+      <p
+        v-if="unreachable"
+        role="alert"
+        class="mb-4 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800"
+      >
+        {{ SERVER_UNREACHABLE_MESSAGE }}
+      </p>
       <form class="space-y-4" novalidate @submit.prevent="onSubmit">
         <UiInput
           id="password"
+          ref="password-field"
           v-model="password"
           label="Jelszó"
           type="password"

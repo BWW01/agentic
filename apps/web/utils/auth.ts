@@ -1,13 +1,15 @@
 // Pure helpers only: this directory is unit-tested with `bun test`, so no Nuxt or Vue imports.
 import { CLIENT_ERROR_CODES, isApiError } from './api-client';
 
-// TODO(T5): client-side copy of the T5 auth contract (docs/plan/M0.md T5). Replace these with
-// the schemas of `@agent-studio/shared` (src/auth.ts, T5) once T5 is merged.
+// Client-side copy of the auth contract in `@agent-studio/shared` (src/auth.ts, errors.ts): this
+// directory may only import itself (test/pure-utils.test.ts), so the shared Zod schemas cannot
+// be used here. test/auth-contract.test.ts checks at compile time that the copy stays
+// assignable to the shared types.
 /** `POST /auth/login` body. */
 export interface LoginRequest {
   password: string;
 }
-/** `GET /auth/me` 200 body. */
+/** `GET /auth/me` 200 body (the shared `AuthStatus`, narrowed to a live session). */
 export interface MeResponse {
   authenticated: true;
 }
@@ -43,6 +45,21 @@ export function authRedirect(toPath: string, state: Exclude<AuthState, 'unknown'
   return state === 'authenticated' ? null : LOGIN_ROUTE;
 }
 
+/**
+ * True when a failed api call means the server could not be reached: no response at all, a
+ * proxy's 502/503/504 page, or a 503 from the api itself. `/login` then says so up front.
+ */
+export function isServerUnreachable(error: unknown): boolean {
+  if (!isApiError(error)) return false;
+  return (
+    error.code === CLIENT_ERROR_CODES.network ||
+    error.code === CLIENT_ERROR_CODES.unavailable ||
+    error.status === 503
+  );
+}
+
+export const SERVER_UNREACHABLE_MESSAGE = 'A szerver nem érhető el. Próbáld újra később.';
+
 /** The Hungarian message shown on the login page for a failed `POST /auth/login`. */
 export function loginErrorMessage(error: unknown): string {
   if (!isApiError(error)) return 'Váratlan hiba történt. Próbáld újra.';
@@ -58,7 +75,7 @@ export function loginErrorMessage(error: unknown): string {
   }
   if (error.status === 400) return 'Add meg a jelszót (legfeljebb 1024 karakter).';
   if (error.code === CLIENT_ERROR_CODES.network || error.code === CLIENT_ERROR_CODES.unavailable) {
-    return 'A szerver nem érhető el. Próbáld újra később.';
+    return SERVER_UNREACHABLE_MESSAGE;
   }
   return 'Váratlan hiba történt. Próbáld újra.';
 }

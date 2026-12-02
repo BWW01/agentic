@@ -38,7 +38,7 @@ const POSTGRES_URL = /^postgres(ql)?:\/\//;
 // eslint-disable-next-line no-control-regex -- matching control characters is the point here
 const WHITESPACE_OR_CONTROL = /[\s\u0000-\u001f\u007f]/;
 
-const INVALID_URL_MESSAGE =
+export const INVALID_URL_MESSAGE =
   'Invalid database URL: expected postgres://[user[:password]@]host[:port]/database';
 
 /**
@@ -48,7 +48,9 @@ const INVALID_URL_MESSAGE =
  * - non-strings, other schemes, whitespace or control characters;
  * - anything the WHATWG URL parser rejects (e.g. a non-numeric port, a broken IPv6 host);
  * - an empty host, which would make postgres.js fall back to the `PG*` env vars / localhost;
- * - invalid percent-encoding in the user, password or database name (postgres.js decodes them).
+ * - invalid percent-encoding in the user, password or database path. postgres.js decodes the
+ *   user and password, but takes the database name from the path as is (no percent-decoding),
+ *   so `agent%5Fstudio` names a database literally called `agent%5Fstudio`.
  */
 export function assertDatabaseUrl(url: unknown): asserts url is string {
   if (typeof url !== 'string' || !POSTGRES_URL.test(url) || WHITESPACE_OR_CONTROL.test(url)) {

@@ -96,7 +96,7 @@ describe('hash-password', () => {
       // Once for each prompt (`Jelszó: `, `Jelszó újra: `).
       for (let i = 0; i < 2; i += 1) {
         await Bun.sleep(1000);
-        child.stdin.write(`${FAKE_PW}\r`);
+        await child.stdin.write(`${FAKE_PW}\r`);
         await child.stdin.flush();
       }
       await Bun.sleep(1500);

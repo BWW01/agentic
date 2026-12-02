@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { ApiError, CLIENT_ERROR_CODES } from '../utils/api-client';
-import { authRedirect, isMeResponse, loginErrorMessage } from '../utils/auth';
+import { authRedirect, isMeResponse, isServerUnreachable, loginErrorMessage } from '../utils/auth';
 
 const apiError = (status: number, code: string, retryAfterSeconds: number | null = null) =>
   new ApiError({ status, code, message: 'm', retryAfterSeconds });
@@ -70,5 +70,21 @@ describe('loginErrorMessage', () => {
     expect(loginErrorMessage(apiError(500, 'INTERNAL_ERROR'))).toBe(other);
     expect(loginErrorMessage(new Error('boom'))).toBe(other);
     expect(loginErrorMessage(undefined)).toBe(other);
+  });
+});
+
+describe('isServerUnreachable (the /auth/me check on /login)', () => {
+  test('network errors, proxy 502/503/504 and an api 503 count', () => {
+    expect(isServerUnreachable(apiError(0, CLIENT_ERROR_CODES.network))).toBe(true);
+    expect(isServerUnreachable(apiError(502, CLIENT_ERROR_CODES.unavailable))).toBe(true);
+    expect(isServerUnreachable(apiError(504, CLIENT_ERROR_CODES.unavailable))).toBe(true);
+    expect(isServerUnreachable(apiError(503, 'INTERNAL'))).toBe(true);
+  });
+
+  test('a reachable server answering with an error does not', () => {
+    expect(isServerUnreachable(apiError(401, 'UNAUTHENTICATED'))).toBe(false);
+    expect(isServerUnreachable(apiError(500, 'INTERNAL'))).toBe(false);
+    expect(isServerUnreachable(apiError(200, CLIENT_ERROR_CODES.invalidResponse))).toBe(false);
+    expect(isServerUnreachable(new Error('x'))).toBe(false);
   });
 });

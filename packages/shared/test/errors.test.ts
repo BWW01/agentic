@@ -51,9 +51,9 @@ describe('apiError', () => {
   });
 
   test('keeps falsy but defined details', () => {
-    expect(apiError('CONFLICT', 'Ütközés', null).error).toEqual({
-      code: 'CONFLICT',
-      message: 'Ütközés',
+    expect(apiError('BAD_REQUEST', 'Hibás kérés', null).error).toEqual({
+      code: 'BAD_REQUEST',
+      message: 'Hibás kérés',
       details: null,
     });
   });
@@ -102,13 +102,16 @@ describe('error schema edge cases', () => {
   });
 
   test('apiError: explicit null details are kept, JSON round trip has no details key otherwise', () => {
-    expect(apiError('X', 'm', null).error).toHaveProperty('details', null);
-    expect(JSON.stringify(apiError('X', 'm'))).toBe('{"error":{"code":"X","message":"m"}}');
-    expect(JSON.stringify(apiError('X', 'm', undefined))).not.toContain('details');
+    expect(apiError('INTERNAL', 'm', null).error).toHaveProperty('details', null);
+    expect(JSON.stringify(apiError('INTERNAL', 'm'))).toBe(
+      '{"error":{"code":"INTERNAL","message":"m"}}',
+    );
+    expect(JSON.stringify(apiError('INTERNAL', 'm', undefined))).not.toContain('details');
   });
 
   test('apiError does not validate: an invalid code is rejected by the schema, not the helper', () => {
+    // @ts-expect-error -- only ApiErrorCode values compile; this checks the runtime path anyway
     expect(errorResponseSchema.safeParse(apiError('bad code', 'm')).success).toBe(false);
-    expect(errorResponseSchema.safeParse(apiError('X', '')).success).toBe(false);
+    expect(errorResponseSchema.safeParse(apiError('INTERNAL', '')).success).toBe(false);
   });
 });

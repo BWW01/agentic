@@ -42,9 +42,10 @@ export type ErrorResponse = z.infer<typeof errorResponseSchema>;
 
 /**
  * Builds an error response body. The `details` key is omitted when not given,
- * so the serialized JSON never contains `"details": undefined`.
+ * so the serialized JSON never contains `"details": undefined`. Only the documented
+ * {@link ApiErrorCode}s compile.
  */
-export function apiError(code: string, message: string, details?: unknown): ErrorResponse {
+export function apiError(code: ApiErrorCode, message: string, details?: unknown): ErrorResponse {
   return {
     error: details === undefined ? { code, message } : { code, message, details },
   };

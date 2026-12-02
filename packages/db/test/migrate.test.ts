@@ -4,7 +4,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { generateDrizzleJson, generateMigration } from 'drizzle-kit/api';
 import { readMigrationFiles } from 'drizzle-orm/migrator';
-import { MIGRATIONS_FOLDER } from '../src/migrate.ts';
+import { createDb } from '../src/client.ts';
+import { describeMigrationError, MIGRATIONS_FOLDER } from '../src/migrate.ts';
 import * as schema from '../src/schema/index.ts';
 
 const MIGRATE_SCRIPT = join(import.meta.dir, '..', 'src', 'migrate.ts');
@@ -98,7 +99,95 @@ describe('db:migrate entry point', () => {
       DATABASE_URL: 'postgres://app:fake-pw-t3@127.0.0.1:1/agent_studio',
     });
     expect(code).toBe(1);
-    expect(output).toContain('db:migrate failed');
+    expect(output).toContain('db:migrate failed: connection refused');
+    expect(output).toContain('(ECONNREFUSED)');
     expect(output).not.toContain('fake-pw-t3');
+  });
+
+  test('a wrong password shows the SQLSTATE and a fixed description, not the server text', async () => {
+    // A fake server that answers the startup message with a FATAL 28P01 ErrorResponse.
+    const field = (type: string, value: string) => `${type}${value}\0`;
+    const fields =
+      field('S', 'FATAL') +
+      field('V', 'FATAL') +
+      field('C', '28P01') +
+      field('M', 'password authentication failed for user "app-t3-user"') +
+      '\0';
+    const body = Buffer.from(fields, 'utf8');
+    const header = Buffer.alloc(5);
+    header.write('E', 0);
+    header.writeInt32BE(body.length + 4, 1);
+    const server = Bun.listen({
+      hostname: '127.0.0.1',
+      port: 0,
+      socket: {
+        data(socket) {
+          socket.write(Buffer.concat([header, body]));
+          socket.end();
+        },
+      },
+    });
+    try {
+      const { code, output } = await runScript({
+        DATABASE_URL: `postgres://app-t3-user:fake-pw-t3@127.0.0.1:${server.port}/agent_studio`,
+      });
+      expect(code).toBe(1);
+      expect(output).toContain('db:migrate failed: authentication failed');
+      expect(output).toContain('(28P01)');
+      expect(output).not.toContain('fake-pw-t3');
+      expect(output).not.toContain('app-t3-user');
+      expect(output).not.toContain(String(server.port));
+    } finally {
+      server.stop(true);
+    }
+  });
+});
+
+describe('describeMigrationError', () => {
+  const pgError = (code: string) =>
+    Object.assign(new Error('server text with secret-ish-pw'), { code });
+  // What Drizzle throws: the SQL (and its parameters) in the message, the Postgres error as cause.
+  const drizzleError = (cause: unknown) =>
+    new Error('Failed query: select secret-ish-pw\nparams: secret-ish-pw', { cause });
+
+  test.each([
+    ['28P01', 'authentication failed'],
+    ['3D000', 'the database does not exist'],
+    ['ECONNREFUSED', 'connection refused'],
+    ['CONNECT_TIMEOUT', 'connection timed out'],
+  ])('%s anywhere in the cause chain gets its fixed description', (code, description) => {
+    for (const err of [pgError(code), drizzleError(pgError(code))]) {
+      const text = describeMigrationError(err);
+      expect(text).toStartWith(description);
+      expect(text).toEndWith(`(${code})`);
+      expect(text).not.toContain('secret-ish-pw');
+    }
+  });
+
+  test('an unknown but well-formed code is shown with a generic description', () => {
+    expect(describeMigrationError(drizzleError(pgError('XX000')))).toBe('database error (XX000)');
+  });
+
+  test('a code that is not a SQLSTATE or error-code shape is never echoed', () => {
+    const text = describeMigrationError(pgError('secret-ish-pw'));
+    expect(text).toBe('unexpected error (no error code)');
+  });
+
+  test('no code at all, or a non-Error value: a fixed text', () => {
+    expect(describeMigrationError(new Error('secret-ish-pw'))).toBe(
+      'unexpected error (no error code)',
+    );
+    expect(describeMigrationError('secret-ish-pw')).toBe('unexpected error (no error code)');
+  });
+
+  test('the invalid-URL rejection keeps its own fixed message', () => {
+    let thrown: unknown;
+    try {
+      createDb('postgres://app:secret-ish-pw@/x');
+    } catch (err) {
+      thrown = err;
+    }
+    expect(describeMigrationError(thrown)).toStartWith('Invalid database URL');
+    expect(describeMigrationError(thrown)).not.toContain('secret-ish-pw');
   });
 });
