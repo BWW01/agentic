@@ -25,13 +25,29 @@ Az ADR 0011 (DeepInfra modell-providerek) elfogadott terv; az M1 tervezésénél
 - M0-T3 DB bootstrap: első migráció, migrátor, teszt-DB helper, compose `db` (`feat/db-bootstrap`): merge-elve (`--no-ff`). Tester, reviewer és security VERDICT: APPROVE. Védett fájlok (`migrations/`, `docker-compose.yml`, `.env.example`) az ember előzetes jóváhagyásával (`docs/plan/M0.md` 15. döntés). A generált migráció nem számít a diff-limitbe.
 
 - M0-T9 Compose stack: api/web image-ek, Caddy front proxy, teljes compose, host allowlist, szigorú hash-ellenőrzés, body cap, health pool, migrátor lock (`feat/compose-stack`): merge-elve (`--no-ff`). Tester, reviewer és security VERDICT: APPROVE. Védett fájlok (`docker-compose.yml`, `Caddyfile`, `.env.example`) az ember előzetes jóváhagyásával (`docs/plan/M0.md` 15. döntés). A T5/T6 halasztott pontjai lezárva. **Az M0 mérföldkő kész.**
+- Szabály-merge: az integrator merge-üzenete több `-m` kapcsolóval, stdin-re váró parancsok tiltása (`feat/integrator-msg`). Csak szabály, kód nincs.
+- Pre-M1 keményítés, 11 kis pont (`feat/pre-m1-hardening`): host middleware 403 értelmezhetetlen URL-re és mindig engedett loopback literálok, `db:migrate` SQLSTATE-hibaüzenet, szigorúbb teszt-DB guard, health poll timeout/abort, akadálymentes login hiba és „szerver nem érhető el”, `ApiErrorCode` típus, `no-floating-promises` és csak-`parseJsonBody` lint, `dev-setup` jegyzetek. Tester, reviewer és security VERDICT: APPROVE.
 - ADR 0011 DeepInfra modell-providerek (`feat/model-providers`): elfogadott terv, csak dokumentáció (ADR + SPEC `[ADR 0011]` jelölésű módosítások), kód nincs. Reviewer és security újra-review után VERDICT: APPROVE. A `deepinfra` mód engedélyezése az M3-MP0 spike-hoz kötött, amit az ember a saját kulcsával futtat.
 
 ## Folyamatban
 - (nincs)
 
 ## Következő feladat
-- Az M1 megtervezése (architect). Előtte a lenti „Kis követő feladat (M1 előtt)” lista.
+- Az M1 megtervezése (architect). A „Kis követő feladat (M1 előtt)” lista (`feat/pre-m1-hardening`) KÉSZ; a megmaradt és új halasztott pontok lent.
+- **Következő kis követő feladat vagy M1 keményítési feladat** (forrás: `docs/handoff/pre-m1-hardening-security.md`, `pre-m1-hardening-reviewer.md`):
+  - a teszt-DB URL dekódolt query kulcsaiban és értékeiben vezérlőkarakter (NUL stb.) elutasítása, és query-név allowlist a guardban és az `assertDatabaseUrl`-ban (pre-M1 security L1, a NUL-bájtos megkerülést a szerveroldali ellenőrzés fogta meg);
+  - a törzsolvasás lint szabály bővítése: destructuring/aliasing, számított tagelérés, `no-restricted-imports` a `hono/validator` és `@hono/zod-validator` ellen, a `files` bővítése `apps/api/src/**`-ra (security L2);
+  - a login JSON 503 válaszánál „A szerver nem érhető el” üzenet a „Váratlan hiba” helyett (reviewer 1.);
+  - a runner-kiesés becslésének egységesítése: `dev-setup` kb. 20 s, PROGRESS kb. 25 s;
+  - csatlakozási timeout a `db:migrate`-nek (security I3);
+  - ADR 0009 frissítése az új kódokra;
+  - a stale kommentek a védett fájlokban (`docker-compose.yml:48`, `.env.example:33-34`: a 127.0.0.1 már nem kötelező az api-nál): ember jóváhagyás kell.
+- **M1 infra feladat (védett fájlok, emberi jóváhagyás):** a caddy konténer 127-es kilépési kóddal leállt egy Docker Desktop újraindítás után, és kézi `docker compose up -d caddy` kellett. Ellenőrizni a restart policy-t és a `depends_on`-t, hogy magától helyreálljon.
+- **Szabály követő feladat** (forrás: `docs/handoff/integrator-msg-reviewer.md` 1-4. pont):
+  - `--no-edit` csak szerkesztőt nyitó parancsokon;
+  - temp fájlok a repón kívül;
+  - `GIT_TERMINAL_PROMPT=0` a pushhoz;
+  - teljes példaparancs a merge-hez.
 - **Az M1 tervezőjének be kell vennie az ADR 0011 (`docs/decisions/0011-model-providers-deepinfra.md`) feladatait:** MP1 (séma + migráció, védett fájl, emberi jóváhagyás kell), MP2a (credentials API + AES segéd), MP2b (UI), MP3 (modell-lista + agent model mező).
 - **ADR 0011 halasztott, nem blokkoló review-pontok** (forrás: `docs/handoff/model-providers-reviewer.md`, `model-providers-security.md`):
   - M2-MP4: az figyelmeztető szövegben nevezze meg az SSH és a felhő (cloud) credentialeket is;
@@ -87,15 +103,15 @@ Az ADR 0011 (DeepInfra modell-providerek) elfogadott terv; az M1 tervezésénél
     - kézi TTY-prompt ellenőrzés;
     - Compose `$`-kezelés ellenőrzése;
     - T9 kézi böngészős end-to-end (DOM-viselkedés).
-  - **T9 előtt (kis lint feladat):** `no-floating-promises`; szabály, hogy csak a `parseJsonBody` olvashat törzset.
-  - **Kis követő feladat:**
-    - health kérés timeout és abort leállításkor (T8 L1);
-    - `aria-live` login hiba (T8 reviewer 1.);
-    - "api nem elérhető" üzenet a `/login`-on;
-    - a T8 `TODO(T5)` auth-másolat cseréje a megosztott auth sémákra;
-    - az `apiError` `code` típusa legyen `ApiErrorCode`;
-    - ADR 0007 kiegészítés a kézi CSRF-ellenőrzésről és a fejléc nélküli/scheme szabályokról;
-    - szigorú `loginExpiresAt` az api-ban.
+  - **T9 előtt (kis lint feladat):** `no-floating-promises`; szabály, hogy csak a `parseJsonBody` olvashat törzset. KÉSZ (`feat/pre-m1-hardening`).
+  - **Kis követő feladat** (a pre-m1-hardening KÉSZ pontjai jelölve; a maradék nyitott):
+    - KÉSZ: health kérés timeout és abort leállításkor (T8 L1);
+    - KÉSZ: `aria-live` login hiba (T8 reviewer 1.);
+    - KÉSZ: "api nem elérhető" üzenet a `/login`-on (a JSON 503 esete nyitott, lásd lent);
+    - KÉSZ: a T8 `TODO(T5)` auth-másolat: a `utils/` guard teszt miatt a másolat marad, magyarázó kommenttel és fordítási idejű szerződés-teszttel;
+    - KÉSZ: az `apiError` `code` típusa `ApiErrorCode`;
+    - NYITOTT: ADR 0007 kiegészítés a kézi CSRF-ellenőrzésről és a fejléc nélküli/scheme szabályokról;
+    - NYITOTT: szigorú `loginExpiresAt` az api-ban.
   - **M1:**
     - periodikus session-újraellenőrzés a UI-ban (T8 L2);
     - a kliensenkénti rate limit felülvizsgálata a T9 után;
@@ -110,9 +126,9 @@ Az ADR 0011 (DeepInfra modell-providerek) elfogadott terv; az M1 tervezésénél
     - `dev-setup` jegyzet: kitöltött `.env` mellett a sima `bun test` is futtatja a DB teszteket;
     - nem-superuser app szerepkör (vagy M1);
     - a postgres image digest rögzítése.
-  - **Kis követő feladat:**
-    - a teszt-DB URL védelme utasítsa el a `database`/`db`/`user`/`options` query paramétereket és a `_test` nevű fejlesztői DB-t;
-    - a `client.ts` dekódolási kommentjének javítása.
+  - **Kis követő feladat:** KÉSZ (`feat/pre-m1-hardening`)
+    - a teszt-DB URL védelme elutasítja a `database`/`db`/`user`/`options` query paramétereket és a `_test` nevű fejlesztői DB-t;
+    - a `client.ts` dekódolási kommentje javítva.
   - **M1:**
     - stage törlés elutasítása 409-cel, ha van execution; mentéskor soha ne törlés + újra-beszúrás;
     - run nélküli job: no-op;
@@ -120,12 +136,12 @@ Az ADR 0011 (DeepInfra modell-providerek) elfogadott terv; az M1 tervezésénél
     - a `WORKSPACE_ROOTS` elválasztójának eldöntése.
 
 - **M0-T9 halasztott pontok** (forrás: `docs/handoff/M0-T9-security.md`, `M0-T9-reviewer.md`, `M0-T9-developer.md`):
-  - **Kis követő feladat, M1 előtt:**
+  - **Kis követő feladat, M1 előtt:** KÉSZ (`feat/pre-m1-hardening`; a 20 s / 25 s eltérés lent újra nyitva)
     - host middleware: érvénytelen port vagy hiányzó Host esetén a `new URL` kivételt dob (500 és log-áradat); try/catch -> 403 és nyers-socket teszt (T9 security L1);
     - az api mindig engedje a literális loopback IP-ket;
     - `no-floating-promises` lint;
     - csak-`parseJsonBody` lint szabály;
-    - a UI 5 s-enként pollol (a runner-kiesés legrosszabb esetben kb. 25 s alatt derül ki, ismert eltérés a terv 15 s-ától);
+    - a UI 5 s-enként pollol (a runner-kiesés legrosszabb esetben kb. 25 s alatt derül ki, ismert eltérés a terv 15 s-ától; a `dev-setup` kb. 20 s-ot ír, egységesítendő);
     - `dev-setup` jegyzet: kitöltött `.env` mellett a sima `bun test` futtatja és csonkolja a teszt-DB-t.
   - **M1:**
     - nem-superuser DB szerepkör;
