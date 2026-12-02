@@ -59,9 +59,9 @@ A rendszernek tehát **nem csak kódolós** projekteket kell kezelnie: a projekt
 | Frontend | **Nuxt 3** (Vue 3, TypeScript) | SPA mód elég |
 | UI komponensek | **Tailwind CSS** + saját komponensek (`@nuxtjs/tailwindcss`) | ADR 0001 |
 | Validáció | **Zod** | közös sémák a `packages/shared`-ben |
-| Konténer | Docker Compose | `db`, `api`, `web`, `caddy` konténerben; a **runner a hoston fut** (ADR 0002) |
+| Konténer | Docker Compose | `db`, `api`, `web`, `caddy` konténerben; a **runner a hoston fut** (ADR 0002). **[ADR 0015]** Egyszeri `migrate` szolgáltatás futtatja a migrációt; `edge` (caddy, web, api) és `backend` (api, migrate, db) hálózat; az alkalmazás nem-superuser DB-szerepkörrel csatlakozik. |
 | Reverse proxy | Caddy | |
-| Tesztek | `bun test` (unit/integration), Playwright (E2E, MVP+) | |
+| Tesztek | `bun test` (unit/integration), Playwright (E2E, MVP+) | **[ADR 0016]** Vue DOM-komponenstesztek happy-dommal a `bun test` alatt. |
 
 ### 3.1 Monorepo struktúra
 
@@ -98,13 +98,16 @@ agent-studio/
 | description | text | mikor kell használni (a Claude Code ez alapján delegál) |
 | system_prompt | text | az agent instrukciói |
 | tools | text[] | engedélyezett eszközök, pl. `Read`, `Edit`, `Bash` |
-| model | text, nullable | **[ADR 0011]** Ismert alias (`inherit`, `default`, `best`, `fable`, `sonnet`, `opus`, `haiku`, `sonnet[1m]`, `opus[1m]`, `opusplan`) vagy teljes modell-ID (`^[A-Za-z0-9][A-Za-z0-9._:/-]{0,199}$`). A `claude-` előtagú ID (kis- és nagybetűtől függetlenül) csak előfizetéses és API kulcsos projektben futtatható, minden más teljes ID (pl. `org/Model-Name`) csak DeepInfra projektben. DeepInfra projektben az alias a projekt `model_map`-je szerint oldódik fel (7.3). |
+| model | text, nullable | **[ADR 0011]** Ismert alias (`inherit`, `default`, `best`, `fable`, `sonnet`, `opus`, `haiku`, `sonnet[1m]`, `opus[1m]`, `opusplan`) vagy teljes modell-ID (`^[A-Za-z0-9][A-Za-z0-9._:/-]{0,199}$`). A `claude-` előtagú ID (kis- és nagybetűtől függetlenül) csak előfizetéses és API kulcsos projektben futtatható, minden más teljes ID (pl. `org/Model-Name`) csak DeepInfra projektben. DeepInfra projektben az alias a projekt `model_map`-je szerint oldódik fel (7.3). **[ADR 0012]** Az `inherit` és az üres érték `null`-ként tárolódik. |
 | max_turns | int, default 30 | biztonsági limit lépésenként |
 | tags | text[] | pl. `dev`, `marketing`, `review` |
-| version | int | minden mentés új verziót ad |
+| version | int | minden mentés új verziót ad; **[ADR 0013]** a mentés optimista zárral történik (`expectedVersion`, eltérésnél 409) |
+| md_source | jsonb, nullable | **[ADR 0012]** az importált `.md` frontmatter-bejegyzéseinek nyers szövege, a bájtazonos exporthoz; az UI-ban létrehozott agentnél `null` |
 | created_at, updated_at | timestamptz | |
 
 **AgentVersion** – az Agent mezőinek pillanatképe (`agent_id`, `version`, `snapshot jsonb`). Egy futás mindig egy konkrét verzióra hivatkozik, hogy reprodukálható legyen.
+
+**[ADR 0013]** A `snapshot` alakja `{ schemaVersion: 1, slug, name, description, systemPrompt, tools, model, maxTurns, tags, mdSource }`. A verziók nem módosíthatók és nem törölhetők (csak az agenttel együtt); a visszaállítás új verziót hoz létre.
 
 **Project**
 | Mező | Típus | Leírás |
@@ -248,9 +251,12 @@ bármely ──cancel──→ cancelled
   - a UI jelzi, hogy a DeepInfra-ID csak DeepInfra projektben futtatható.
 - **Előnézet:** a generált `.md` fájl élőben (frontmatter + törzs).
 - **Export:** egy agent vagy az összes letöltése `.md` fájlként (zip); "Exportálás projektbe" gomb, ami a kiválasztott projekt munkaterületén a `.claude/agents/<slug>.md` fájlba ír.
+  - **[ADR 0013]** Az „Exportálás projektbe” az M2-ben készül, mert projektek és munkaterület-hozzáférés kell hozzá.
 - **Import:** `.md` fájl(ok) feltöltése, vagy beolvasás egy projekt `.claude/agents/` mappájából. Ütközésnél választás: felülírás új verzióként / kihagyás.
+  - **[ADR 0013]** A feltöltés próbafuttatással indul (fájlonkénti eredmény és ütközésenkénti döntés), utána írja be a kiválasztottakat. A projekt mappájából való beolvasás az M2-ben készül.
 - Verziótörténet: korábbi verziók listája, diff nézet, visszaállítás.
 - Törlés csak akkor engedélyezett, ha egyik aktív workflow sem használja (különben hibaüzenet a hivatkozó projektekkel).
+  - **[ADR 0013]** Akkor sem törölhető, ha egy korábbi futás (stage execution) valamelyik verziójára hivatkozik.
 
 ### 5.2 Projektek (`/projects`, `/projects/:id`)
 - Lista: név, munkaterület típusa, hitelesítési mód, nyitott feladatok száma, utolsó futás.
@@ -293,6 +299,7 @@ bármely ──cancel──→ cancelled
 
 ### 5.6 Beállítások (`/settings`)
 - **[ADR 0011]** Credentialök kezelése: név, provider (`Anthropic` / `DeepInfra`), kulcs. Mentés után csak az utolsó 4 karakter látszik. A credential nem szerkeszthető, csak törölhető; törléskor a megerősítő dialógus felsorolja az azt használó projekteket.
+  - **[ADR 0015]** Ha a szerveren nincs beállítva a `MASTER_KEY`, kulcs nem menthető (503 `NOT_CONFIGURED`); a lista és a törlés ilyenkor is működik.
 - Előfizetéses mód állapota: a runner gépén be van-e jelentkezve a `claude` CLI (egészség-ellenőrzés endpoint). **[ADR 0011]** A UI jelzi, hogy ez csak előfizetéses projektekhez szükséges.
 - **[ADR 0011]** DeepInfra állapota: elérhető-e a DeepInfra API a runner gépéről (`/health` `deepinfra` check), ha van DeepInfra credential.
 - Globális limitek: alapértelmezett `max_turns`, max párhuzamos futás (MVP: 1).
@@ -307,21 +314,24 @@ bármely ──cancel──→ cancelled
 
 Minden válasz JSON; minden bemenetet Zod validál; hibaformátum: `{ error: { code, message, details? } }`.
 
+**[ADR 0014]** A hibakódok zárt listája az ADR 0009 és 0014 szerint. Érvénytelen útvonal-paraméter (pl. nem UUID `:id`) 404, hibás query-paraméter 400; a `U+0000`-t tartalmazó bemenet 400. Minden válasz `Cache-Control: no-store`.
+
 ```
 POST   /auth/login | POST /auth/logout | GET /auth/me
 
 GET    /agents                 ?tag=&q=
 POST   /agents
 GET    /agents/:id
-PUT    /agents/:id             # új verziót hoz létre
+PUT    /agents/:id             # új verziót hoz létre; [ADR 0013] törzs: expectedVersion (eltérésnél 409)
 DELETE /agents/:id
 GET    /agents/:id/versions
-POST   /agents/:id/versions/:v/restore
+GET    /agents/:id/versions/:v # [ADR 0013] egy verzió pillanatképe (diffhez)
+POST   /agents/:id/versions/:v/restore   # [ADR 0013] törzs: { expectedVersion }; új verziót hoz létre
 GET    /agents/:id/export      # text/markdown
-POST   /agents/export          # zip, body: { ids?: [] }
-POST   /agents/import          # multipart .md fájlok
-POST   /projects/:id/agents/export   # kiírás a munkaterületre
-POST   /projects/:id/agents/import   # beolvasás a munkaterületről
+POST   /agents/export          # zip, body: { ids?: [] }; [ADR 0013] legfeljebb 1000 id
+POST   /agents/import          # multipart .md fájlok; [ADR 0013] mezők: files, dryRun, overwrite
+POST   /projects/:id/agents/export   # kiírás a munkaterületre; [ADR 0013] M2
+POST   /projects/:id/agents/import   # beolvasás a munkaterületről; [ADR 0013] M2
 
 GET    /projects | POST /projects
 GET    /projects/:id | PUT /projects/:id | DELETE /projects/:id
@@ -347,7 +357,7 @@ GET    /integrations           ?projectId=&status=
 
 GET    /credentials | POST /credentials | DELETE /credentials/:id   # [ADR 0011] body/válasz: provider is; a lista a használó projekteket is mutatja
 GET    /providers/deepinfra/models   # [ADR 0011] { models: [{ id, maxInputTokens }], fetchedAt, stale }; kulcs nélkül, cache-elve; hiba: 502 UPSTREAM_UNAVAILABLE
-GET    /health                 # db, runner heartbeat, claude CLI login állapot, [ADR 0011] DeepInfra elérhetőség
+GET    /health                 # db, runner heartbeat, claude CLI login állapot, [ADR 0011] DeepInfra elérhetőség; [ADR 0015] bejelentkezés nélkül csak { status, time }
 
 WS     /ws/runs/:id            # szerver → kliens: RunEvent JSON-ok; a kliens ?after=<id>-vel csatlakozik
 ```
@@ -516,6 +526,10 @@ model: inherit
 - **[ADR 0011]** A `model` mindig stringként olvasandó. Ha az értéket egy YAML-parser nem stringként értelmezné (pl. `null`, `true`, `no`, `123`), a serializer idézőjelbe teszi; más értéket nem idéz.
 - Az AgentStudio-specifikus mezők (`max_turns`, `tags`) a frontmatterben `x-agent-studio-` előtaggal szerepelnek, hogy a Claude Code figyelmen kívül hagyja őket.
 - Követelmény: `parse(serialize(agent)) == agent` minden mezőre (unit teszt).
+- **[ADR 0012]** Kulcsnevek: `x-agent-studio-name` (a megjelenített név; kimarad, ha egyenlő a sluggal), `x-agent-studio-max-turns` (kimarad, ha 30) és `x-agent-studio-tags` (kimarad, ha üres). Minden más `x-agent-studio-*` kulcs hiba. Az ismert mezők `failsafe` YAML-sémával, stringként olvasódnak; az `inherit` `null`-ként tárolódik.
+- **[ADR 0012]** Idézés: a serializer minden olyan string értéket idéz (`JSON.stringify`), amelyet egy YAML 1.2 (core) vagy YAML 1.1 parser nem ugyanazon stringként olvasna vissza (pl. `yes`, `no`, `on`, `off`, `null`, `~`, `123`, `1:30`); minden más értéket plainként ír.
+- **[ADR 0012]** Nyers megőrzés: az egyéb (nem ismert) frontmatter-kulcsok és a változatlan ismert mezők eredeti szövege megmarad (`agents.md_source`). Egy importált YAML-listás `tools` listaként, egy `model: inherit` sor változatlanul megy ki az exportban; a fenti kanonikus kiírás (vesszős `tools`, kimaradó `inherit`) csak a megváltozott vagy az UI-ban létrehozott mezőkre érvényes.
+- **[ADR 0012]** Normalizálás és szigor: a BOM eltávolítódik, a sorvégek LF-re, a fájlvégi záró `---` `---\n`-re alakul, és a kulcsok kanonikus sorrendbe kerülnek (ismert kulcsok, majd az egyebek eredeti sorrendben). A frontmattert a parser teljes YAML-dokumentumként is ellenőrzi; idézett vagy `?`-es kulcs, alias, anchor, tag és a `U+0000` karakter érvénytelen fájlt jelent.
 
 ---
 
@@ -523,18 +537,22 @@ model: inherit
 
 ```
 DATABASE_URL=postgres://...
-MASTER_KEY=<32 byte base64>
+MASTER_KEY=<32 byte base64>          # [ADR 0015] az api-ban opcionális: nélküle a kulcsmentés 503 NOT_CONFIGURED
 ADMIN_PASSWORD_HASH=<argon2>
 SESSION_SECRET=<random>
 COOKIE_SECURE=false                  # true, ha HTTPS mögött fut (Secure cookie flag)
 RUNNER_MAX_CONCURRENT=1
 RUN_TIMEOUT_MINUTES=120
-WORKSPACE_ROOTS=/home/user/projects   # csak ezeken belüli útvonal adható meg projektnek
+WORKSPACE_ROOTS=/home/user/projects   # csak ezeken belüli útvonal adható meg projektnek; [ADR 0015] több gyökér ':'-tal elválasztva
 RUNNER_STATE_DIR=~/.local/state/agent-studio   # [ADR 0011] opcionális; a runner izolált CLAUDE_CONFIG_DIR-jei
+APP_DB_USER=agent_studio_app          # [ADR 0015] a nem-superuser alkalmazás-szerepkör neve
+APP_DB_PASSWORD=<random>              # [ADR 0015] az alkalmazás-szerepkör jelszava
+MIGRATION_DATABASE_URL=postgres://... # [ADR 0015] opcionális; a tulajdonos (migráló) szerepkör URL-je
 ```
 - `WORKSPACE_ROOTS`-on kívüli `workspace_path` mentését a backend elutasítja.
 - **[ADR 0011]** `RUNNER_STATE_DIR`: abszolút útvonal, vagy `~/`-rel kezdődő útvonal, amelyet a runner maga fejt ki (a `.env`-betöltő nem teszi meg). Más relatív érték esetén a runner indításkor hibával leáll.
 - **[ADR 0011]** DeepInfra-hoz nincs env-változó: a kulcs credentialként a DB-ben van (titkosítva), a base URL kódbeli konstans. `DEEPINFRA_API_KEY` vagy `DEEPINFRA_BASE_URL` nem létezik, és a runner env-jében lévő `ANTHROPIC_*` / `CLAUDE_CODE_*` változók egyetlen gyerekfolyamathoz sem jutnak el (7.5).
+- **[ADR 0015]** A `DATABASE_URL` az alkalmazás-szerepkörre mutat (api, runner). A migrációt a `MIGRATION_DATABASE_URL` (ennek hiányában a `DATABASE_URL`) futtatja, és ugyanez hozza létre vagy frissíti az alkalmazás-szerepkört; compose-ban egy egyszeri `migrate` szolgáltatás. A `MASTER_KEY` szigorú base64, dekódolva pontosan 32 bájt.
 
 ---
 
@@ -563,12 +581,15 @@ Minden mérföldkő végén: zöld tesztek, zöld lint, frissített `PROGRESS.md
 
 **M1 – Agent-könyvtár**
 - CRUD, verziózás, `.md` export/import, előnézet.
+- **[ADR 0013]** A projekt-munkaterületre szóló export és import (5.1 „Exportálás projektbe”, beolvasás a projekt mappájából; `/projects/:id/agents/*`) az M2-be kerül.
 - **[ADR 0011]** Modell-szolgáltatók alapja:
   - migráció: `auth_mode` + `deepinfra`, `credentials.provider`, `projects.model_map`, `runs.engine_config`, `runner_heartbeat.provider_checks`;
   - credentialök API-ja (AES-256-GCM helperrel) és a `/settings` UI providerrel, két külön feladatban;
   - `GET /providers/deepinfra/models`;
   - az agent modellmezője aliaslistával és DeepInfra-listával, YAML-biztos `model` szerializálással.
+- **[ADR 0015]** Üzemeltetési keményítés: nem-superuser DB-szerepkör és egyszeri `migrate` szolgáltatás, compose-hálózatok, digestek, a `/health` bejelentkezés nélkül csak összefoglalót ad.
 - ✅ Egy importált `.md` agent módosítás nélküli exportja bájtra azonos (a frontmatter-sorrend normalizálása után).
+  - **[ADR 0012]** A normalizálás része a BOM eltávolítása, a CRLF/CR → LF és a fájlvégi záró `---` sorvége is.
 - ✅ **[ADR 0011]** Credentialök és modellmező:
   - egy `deepinfra` credential menthető, és csak a `last4` látszik;
   - `sk-ant-` (bármilyen kis- és nagybetűs írással) tartalmú kulcs `deepinfra` providerrel nem menthető;
@@ -578,6 +599,7 @@ Minden mérföldkő végén: zöld tesztek, zöld lint, frissített `PROGRESS.md
 **M2 – Projektek, workflow, sablonok**
 - Projekt CRUD, validációk, `CLAUDE.md` pull/push, workflow szerkesztő, a 11. fejezet sablonjai seedként.
 - **[ADR 0011]** A projekt-szerkesztőben a `deepinfra` mód: provider szerint szűrt credential-választó, `model_map`-szerkesztő, az 5.2-es figyelmeztetések; modell-eltérés figyelmeztetése a projekt és a workflow mentésekor.
+- **[ADR 0013]** Agentek exportja a projekt munkaterületére és importja onnan (`/projects/:id/agents/export|import`), az importált egyéb frontmatter-mezők kiemelt jelzésével.
 - ✅ Sablonból létrehozott projekt workflow-ja helyes sorrendben, a megfelelő kapcsolókkal jön létre.
 - ✅ **[ADR 0011]** `deepinfra` projekt nem menthető `deepinfra` credential vagy `model_map.default` nélkül, és nem menthető `anthropic` credentiallel. Az 5.2-es host-fájl figyelmeztetés a `deepinfra` mód kiválasztásakor megjelenik.
 
@@ -620,5 +642,10 @@ Minden mérföldkő végén: zöld tesztek, zöld lint, frissített `PROGRESS.md
    - A host-fájlok DeepInfrához kerülésének kockázatát az ember figyelmeztetéssel, technikai korlátozás nélkül fogadta el.
 
    → `docs/decisions/0011-model-providers-deepinfra.md`
+5. **[ADR 0012] Az agent `.md` formátum:** bejegyzésenkénti nyers megőrzés a bájtazonos exporthoz, teljes YAML-ellenőrzéssel, YAML 1.1/1.2-biztos idézéssel → `docs/decisions/0012-agent-md-format-and-round-trip.md`
+6. **[ADR 0013] Agent-verziózás és import/export:** optimista zár, a visszaállítás új verzió, próbafuttatásos import → `docs/decisions/0013-agent-versioning-and-import-export.md`
+7. **[ADR 0014] API-hibakódok és -hibakezelés (az ADR 0009 bővítése)** → `docs/decisions/0014-error-codes-m1.md`
+8. **[ADR 0015] Üzemeltetési keményítés:** nem-superuser DB-szerepkör, compose-hálózatok, digestek, `/health` összefoglaló, `MASTER_KEY` szabályai → `docs/decisions/0015-m1-operations-hardening.md`
+9. **[ADR 0016] Vue DOM-komponenstesztek a `bun test` alatt**, a web `utils`-szabálya és az XSS elleni szabályok → `docs/decisions/0016-web-dom-component-tests.md`
 
 Új nyitott kérdés esetén a Tervező agent ADR-t ír, vagy jelzi az embernek.

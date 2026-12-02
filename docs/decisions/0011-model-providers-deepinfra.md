@@ -1,6 +1,6 @@
 # 0011 – Modell-szolgáltatók: DeepInfra-modellek a Claude Agent SDK-n keresztül
 
-**Státusz:** elfogadva (2026-12-01, orchestrator, az ember delegálásával). A `deepinfra` mód **élesítése** az M3-MP0 spike kapuján múlik (12. pont). A spike eredménye ezt az ADR-t kiegészítheti, de a biztonsági alapértelmezéseken (5. pont) csak bizonyítékkal lazíthat.
+**Státusz:** elfogadva (2026-12-01, orchestrator, az ember delegálásával). A `deepinfra` mód **élesítése** az M3-MP0 spike kapuján múlik (12. pont). A spike eredménye ezt az ADR-t kiegészítheti, de a biztonsági alapértelmezéseken (5. pont) csak bizonyítékkal lazíthat. Kiegészítve 2026-12-02-én az M1 tervezésekor (lásd a „Kiegészítés” részt a végén).
 
 ## Kontextus
 
@@ -431,3 +431,16 @@ A `0000_init` utáni következő migráció (a sorszámot a drizzle-kit adja) az
   - a spike **eldobható teszt-repóban** fut;
   - a spike után a kulcsot **rotálni kell**;
   - **agent soha nem látja a kulcsot**: a szkriptet developer írhatja kulcs nélkül, de futtatni csak az ember futtatja, és a handoffba nem kerül kérés- vagy fejléc-log.
+
+## Kiegészítés (2026-12-02, M1 tervezés)
+Az M1 terve (`docs/plan/M1.md`) a 12. pont M1-es sorait így pontosítja. Tartalmi döntés nem változik; a biztonsági alapértelmezések (5. pont) érintetlenek.
+- **Az MP1 hatóköre szűkebb** (`M1-T2 feat/model-providers-schema`): csak a DB-oldal (konstansok, Drizzle-séma, migráció, drift-teszt). A védett feladat így kicsi, és nem ütközik a `packages/shared`-del. A közös Zod-sémák a használó feladatokba kerülnek:
+  - a `modelId` és a `modelMap` az M1-T3-ba (`packages/shared/src/model-id.ts`);
+  - az `authMode`/`credentialProvider` Zod-sémája és a credential-bemenet az M1-T11-be (MP2a);
+  - az `engineConfig` az M3-MP5-be, ahol először használják.
+- **Az M1 migrációja egy további oszlopot kap:** `agents.md_source jsonb NULL` (ADR 0012 7.). A migráció ezzel is additív marad.
+- **A `CLAUDE_MODEL_ALIASES` helye** a `packages/shared/src/model-id.ts`, nem a `db/constants.ts`, mert nem DB-enum. A 10. pont konstans-listájából ez kikerül.
+- **Az MP3 két feladatra bomlik:** az api-végpont (`M1-T13 feat/deepinfra-model-list`) és az agent-szerkesztő modellmezője (`M1-T14 feat/agent-model-field`). A YAML-biztos `model`-szerializálás az M1-T4 (`feat/agent-md`, ADR 0012) része.
+- **A modell-listából a Claude-ID-k (`/^claude-/i`) kiesnek**, mert a DeepInfra-listában félrevezetők (a `model_map`-be úgysem kerülhetnek).
+- **A YAML-biztonsági szabály (3. pont)** a `yes`/`no`/`on`/`off` értékekre a YAML 1.1 visszaolvasással teljesül (ADR 0012 5.3).
+- **A `/health` publikus részletessége (8. pont utolsó bekezdése):** a döntést az ADR 0015 5. pontja hozta meg. Bejelentkezés nélkül csak `{ status, time }` megy ki, így a DeepInfra credential léte nem derül ki.
