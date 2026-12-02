@@ -1,6 +1,6 @@
 # 0013 – Agent-verziózás és az import/export API szemantikája
 
-**Státusz:** elfogadva (2026-12-02, architect, M1 tervezés; az ember a döntést az orchestratorra delegálta)
+**Státusz:** elfogadva (2026-12-02, architect, M1 tervezés; az ember a döntést az orchestratorra delegálta). Átdolgozva 2026-12-02-én a `docs/handoff/M1-plan-reviewer.md` (3. blokkoló, 1., 4., 7. javaslat) és a `docs/handoff/M1-plan-security.md` (L5) alapján.
 
 ## Kontextus
 - **SPEC 4.1:**
@@ -49,13 +49,18 @@
   - egy `workflow_stages` sor hivatkozik az agentre. A `details.projects` mezőben `[{ id, name }]`, a workflow → project láncból, egyedi és név szerint rendezett;
   - vagy egy `stage_executions` sor hivatkozik az agent bármely verziójára (futási előzmény, RESTRICT). Ilyenkor `details.runHistory: true`.
 - Az ellenőrzés előre megtörténik. A versenyhelyzetben érkező `foreign_key_violation` (23503) is 409 `AGENT_IN_USE`-ra képeződik le, **a constraint neve nélkül**.
+  - Ilyenkor a szolgáltatás a tranzakció után **újra lekérdezi** a hivatkozásokat a `details`-hez.
+  - Ha ez a lekérdezés is hibát ad, a `details` `{ projects: [], runHistory: false }`, és a hiba csak a logba kerül (ADR 0014 8.).
 - M1-ben még nincs workflow-szerkesztő. Ezt a szabályt DB-s integrációs teszt igazolja, közvetlenül beszúrt projekt/workflow/stage sorokkal.
 
 ### 3. Lista és keresés
 - **`GET /agents?tag=&q=`:**
   - a `tag` pontos egyezés (`tags @> ARRAY[tag]`);
-  - a `q` (≤ 200 karakter) kis- és nagybetűtől független részszó-keresés a `name`, a `slug` és a `description` mezőben. A `%`, `_` és `\` karakter escape-elve van;
+  - a `q` kis- és nagybetűtől független részszó-keresés a `name`, a `slug` és a `description` mezőben. A `%`, `_` és `\` karakter escape-elve van;
   - rendezés: `updated_at` csökkenő.
+- **Query-paraméterek (ADR 0014 4.):** Zod-sémával, a T1 `parseQuery` helperével validálódnak.
+  - Az üres `tag` és `q` hiányzónak számít.
+  - 400 `VALIDATION_ERROR`, ha: a `q` 200 karakternél hosszabb; a `tag` nem felel meg a tag-regexnek; bármelyik paraméter ismétlődik; ismeretlen paraméter érkezik; vagy `U+0000` van benne.
 - **A válasz összefoglaló:** `id`, `slug`, `name`, `description`, `tools`, `tags`, `model`, `version`, `updatedAt`, `system_prompt` és `md_source` nélkül.
 - Lapozás M1-ben nincs (egy felhasználó, kevés agent).
 - **`GET /agents/:id`:** a teljes agent, az `mdSource`-szal együtt (az előnézethez kell; nem titok).
@@ -66,24 +71,27 @@
   - a törzs a `serializeAgentMd(agent, mdSource)` kimenete.
 - **`POST /agents/export`:**
   - törzs: `{ ids?: uuid[] }` (≤ 1000 elem, ismétlődés nélkül); ha hiányzik, minden agent exportálódik;
-  - ha bármely `id` ismeretlen: 404 `NOT_FOUND`, `details.missingIds`-szel;
+  - útvonal-szintű törzs-limit: 64 KiB;
+  - ha bármely `id` ismeretlen: 404 `NOT_FOUND`, `details.missingIds`-szel (a `DomainError` a `NOT_FOUND`-ot is ismeri, ADR 0014 2.);
   - válasz: `200 application/zip`, `Content-Disposition: attachment; filename="agents.zip"`;
   - a bejegyzések `<slug>.md` néven, slug szerint rendezve, **rögzített időbélyeggel**, így az azonos bemenet bájtra azonos zipet ad (teszt);
   - a fájlnév kizárólag a slug, amelyet a slug-regex garantál, így path traversal nem lehetséges.
 - **Zip-könyvtár:** `fflate` (`zipSync`). Nincs függősége, és kicsi. A pontos API-t a fejlesztő a dokumentációból ellenőrzi.
+- **Zip-import nincs** az M1-ben. Ha később bekerül, bejegyzésszám-, méret-, tömörítésiarány-korlát és névellenőrzés kell hozzá.
 
 ### 5. Import (`POST /agents/import`, multipart)
 - **Content-type:** csak `multipart/form-data`, különben 415.
-- **Törzs-olvasás:** a törzset egyetlen helper olvassa (`apps/api/src/middleware/multipart.ts`, a `parseJsonBody` mintájára). A route-ok a lint-szabály szerint nem olvashatnak törzset.
-- **Mezők:**
-  - `files`: ismételt mező, 1–50 fájl;
-  - `dryRun`: `"true"` vagy `"false"`, alapértelmezés `"false"`;
-  - `overwrite`: ismételt mező, slugok, ≤ 50 elem.
+- **CSRF:** a `multipart/form-data` CORS „simple” típus, ezért a kézi `Sec-Fetch-Site`/`Origin`-ellenőrzés (ADR 0007) erre is kötelező; teszttel igazolva.
+- **Törzs-olvasás:** a törzset egyetlen helper olvassa (`apps/api/src/middleware/multipart.ts`, a `parseJsonBody` mintájára), `c.req.formData()`-val. A route-ok a lint-szabály szerint nem olvashatnak törzset.
+- **Mező-allowlist:**
+  - csak a `files` (ismételt, 1–50 `File`), a `dryRun` (`"true"` vagy `"false"`, alapértelmezés `"false"`) és az `overwrite` (ismételt slug, ≤ 50) mező engedett;
+  - ismeretlen mezőnév, nem `File` típusú `files`, vagy hibás `dryRun`/`overwrite` → 400 `VALIDATION_ERROR`.
 - **Korlátok:**
   - route-szintű `bodyLimit` 1 MiB (a globális limittel egyezik, de kifejezett);
   - fájlonként 256 KiB, efölött a fájl `invalid` (`FILE_TOO_LARGE`);
-  - csak `.md` kiterjesztés (kis- és nagybetűtől függetlenül), különben `NOT_MD_FILENAME`.
-- **A fájlnév:** csak megjelenítésre szolgál (basename, vezérlőkarakterek nélkül, ≤ 255 karakter). Soha nem útvonal, és nem ebből lesz a slug.
+  - csak `.md` kiterjesztés (kis- és nagybetűtől függetlenül), különben `NOT_MD_FILENAME`;
+  - `U+0000` a fájlban: `INVALID_CHARACTER` (ADR 0012 1.), csak az adott fájl `invalid`.
+- **A fájlnév:** csak megjelenítésre szolgál. A basename-ből a `\p{Cc}` és a `\p{Cf}` karakterek (köztük a bidi-vezérlők, pl. U+202E) kikerülnek, és legfeljebb 255 karakter marad. Soha nem útvonal, és nem ebből lesz a slug.
 - **Feldolgozás fájlonként:** parse (ADR 0012), majd összevetés a meglévő agentekkel a slug alapján.
   - Ugyanaz a slug két fájlban: mindkettő `invalid` (`DUPLICATE_SLUG_IN_UPLOAD`).
 - **Eredmény-státuszok:**
@@ -97,7 +105,9 @@
 | létező slug, eltérő tartalom, a slug benne van az `overwrite`-ban | `conflict` | `updated` (új verzió) |
 
 - **A felülírás jelentése:** az agent pontosan a fájl tartalmát kapja (új verzióként). A hiányzó mezők a fájl szerinti alapértékeket veszik fel (ADR 0012, 4. pont: pl. `name = slug`), és az `md_source` is lecserélődik. Az előző állapot a verziótörténetben megmarad.
-- **Tranzakció:** a nem `dryRun` kérés minden írása egy tranzakcióban fut. Ha közben egy DB-hiba vagy slug-verseny lép fel, semmi nem íródik (409 `SLUG_TAKEN` vagy 500). Az `invalid` fájlok nem akadályozzák a többit.
+- **Tranzakció:** a nem `dryRun` kérés minden írása egy tranzakcióban fut.
+  - Ha közben DB-hiba vagy slug-verseny lép fel, semmi nem íródik (409 `SLUG_TAKEN` vagy 500).
+  - Az `invalid` fájlok nem akadályozzák a többit. Mivel a NUL és a többi DB-oldalon elutasított bemenet már a parse-nál `invalid`, egyetlen hibás fájl nem buktathatja el a többit DB-hibával.
 - **Válasz:**
   - `200 { dryRun, results: [{ filename, slug|null, status, agentId?, version?, issues: [{ code, field? }], warnings: [{ code, field? }] }] }`, a feltöltés sorrendjében;
   - az issue- és warning-kódok zárt listák a `packages/shared`-ben (ADR 0012, ADR 0014), a magyar szövegük a webben van;
@@ -111,9 +121,10 @@
 - **Reprodukálhatóság:** a verziók megváltoztathatatlanok, így a futások reprodukálhatók (SPEC 4.1). A visszaállítás és az import sem ír át előzményt.
 - **Párhuzamos szerkesztés:** két böngészőfül nem írja felül egymást csendben (409 `VERSION_CONFLICT`). A UI ilyenkor újratöltést ajánl.
 - **Új függőség:** `fflate` (api).
-- **SPEC 6. bővítése:**
-  - új végpont: `GET /agents/:id/versions/:v`;
-  - a `PUT` és a `restore` törzse: `expectedVersion`;
-  - az import mezői: `dryRun`, `overwrite`.
+- **SPEC-eltérések** (a `SPEC.md`-ben `[ADR 0013]` jelöléssel):
+  - SPEC 6.: új végpont (`GET /agents/:id/versions/:v`); a `PUT` és a `restore` törzse `expectedVersion`; az import mezői (`dryRun`, `overwrite`); az export `ids` korlátai;
+  - SPEC 4.1: a `version` optimista zárral nő; a `snapshot` alakja `schemaVersion`-nel és `mdSource`-szal;
+  - SPEC 5.1: a törlést a futási előzmény is tiltja; az import próbafuttatásos.
 - **A projekt-munkaterületre szóló export/import (`/projects/:id/agents/*`) az M2-be kerül.** Ehhez az M2-nek el kell döntenie (ADR), hogyan éri el az api a host munkaterületét. Ugyanez a kérdés a SPEC 5.2 útvonal-validációjánál, a `claude-md` pull/push-nál és a done-check próbafuttatásnál is felmerül.
   - Lehetőségek: a `WORKSPACE_ROOTS` csatolása az api konténerbe, vagy a runner által végrehajtott job.
+  - Az importált egyéb mezők (`hooks`, `mcpServers`, `permissionMode`) munkaterületre írása előtt ugyanaz a kiemelt figyelmeztetés kell, mint az importnál.
