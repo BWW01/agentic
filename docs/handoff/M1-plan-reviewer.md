@@ -156,3 +156,59 @@ A branch csak a `docs/` alatti fájlokat érinti (`git diff --stat main...feat/m
 - Az elfogadási feltételek konkrétak és tesztelhetők. A SPEC 12 → feladat megfeleltetés teljes, és a `bun.lock`-ra világos szabály van.
 
 VERDICT: CHANGES_REQUESTED
+
+---
+
+## Újraellenőrzés (9e9f8b0)
+
+Átnézett commit: 9e9f8b0526e03859dc9fc53c353be69b3dd0d8f0
+
+### Összefoglaló
+Átnéztem a `git diff 0b82ffa 9e9f8b0` változásait: a `SPEC.md`-t, az ADR 0011–0016-ot, a `docs/plan/M1.md`-t és az architect handoffját. Mind a hat korábbi blokkoló pont rendben van, és a nem blokkoló javaslatok szinte mind bekerültek. A `SPEC.md` új `[ADR 0012]`–`[ADR 0016]` jelölései pontosan a korábban felsorolt eltéréseket fedik. A diff alapján csak hozzáadott jelölések vannak, eredeti tartalom nem veszett el.
+
+Egy új, kicsi függőségi hiba maradt (lent, 1.). A branch továbbra is csak dokumentációt érint, ezért a teszteket most sem futtattam.
+
+### A korábbi blokkolók állapota
+1. **YAML 1.1-biztos idézés:** rendben.
+   - Az `0012…md:136` szerint a visszaolvasás a `core` és a `yaml-1.1` sémával is fut, a kiszűrt alakok teljes listájával.
+   - A T4 tesztlistája (`M1.md:314`) ezzel összhangban van, és a SPEC 9 jelölése is rögzíti.
+2. **Rejtett kulcsok:** rendben.
+   - Lexikális szabály a 0. oszlopra, a preambulum csak komment lehet, teljes dokumentum-parse egyező kulcslistával, bejegyzésenkénti parse az egyéb kulcsokra is, alias/anchor/tag tiltva (`0012…md:53-79`).
+   - Az engedékeny tartalék szűkítve, ellenőrző dokumentummal (`:71`, `:99-105`).
+   - A T4 tesztlistája (`M1.md:296-306`) minden esetet lefed.
+3. **NUL:** rendben.
+   - `hasForbiddenChars`/`safeText` (ADR 0014 7.); a `parseJsonBody` és a `parseQuery` a sémavalidáció előtt bejárja a bemenetet.
+   - Új `INVALID_CHARACTER` issue-kód; a fájlonkénti `invalid` nem buktatja a többit (`0013…md:108-110`).
+   - A T3, T5, T6 és T11 kapott rá tesztet.
+4. **Kimondott SPEC-eltérések és a `---<EOF>`:** rendben (`0012…md:48-50`, `:146`, `:152`, `:179-184`, és a SPEC 9 és 12 jelölése).
+5. **A `utils/` szabálya:** rendben. Rögzített allowlist (ADR 0016 5.), gazdája a T3, a `diff`-et a T10a veszi fel. A kliensoldali validáció a shared sémákat használja, nem másolatot.
+6. **A `PROGRESS.md` tételei:** rendben.
+   - Hozzárendelési tábla (`M1.md:901-925`).
+   - A caddy újraindulása és a `db:migrate` connect timeoutja a T15-ben, az L2 és az ADR 0007 kiegészítése a T1-ben, a login 503-üzenete a T7-ben, a DB-URL vezérlőkarakter-szűrése (L1) a T16-ban.
+
+### Blokkoló problémák
+1. **A T3 és a T10b függőségi listája hiányos, ezért az 1. hullám a jelenlegi formában nem futtatható ütközés nélkül.**
+   - **T3 → T1 hiányzik.**
+     - A T3 minden string mezője „a T1 `safeText()`-jével” készül (`M1.md:252`), és az allowlist is a `/text` modult sorolja fel.
+     - A `packages/shared/src/text.ts` gazdája viszont **csak a T1** (`M1.md:83`), a T3 pedig függőség nélkül az 1. hullámban, a T1-gyel párhuzamosan indul (`M1.md:30`, `:64`).
+     - Így a T3 developere vagy vár (ez nincs betervezve), vagy saját `text.ts`-t ír (ez sérti a gazda-szabályt, és ütközést okoz).
+     - Ugyanez közvetve a T4-et is érinti: a `hasForbiddenChars` a T1-ből jön (`0012…md:44`), a T4 viszont csak a T3-tól függ.
+   - **T10b → T4 hiányzik.** Az `utils/import-view.ts` `Record<Code, string>`-je a T4 `AGENT_MD_ISSUE_CODES`/`AGENT_MD_WARNING_CODES` listáira épül (`M1.md:606`), a T10b viszont csak a T8-tól függ (`:38`, `:588`). A T8 lánca (T3, T7) nem tartalmazza a T4-et. A merge-sorrend a T6 miatt rendben van, a fejlesztés indulása nem.
+   - **Javasolt irány (csak `M1.md`):**
+     - a T3 függjön a T1-től, és kerüljön a 2. hullámba (vagy a `text.ts` gazdája legyen a T3, és a T1 függjön a T3-tól; az előbbi egyszerűbb);
+     - frissítendő a hullámtábla és a kritikus út: T1 → T3 → T4 → T9 → T10a/T14;
+     - a T10b „Függ” oszlopába kerüljön be a T4.
+   - Ennek a javítása után elég egy rövid újraellenőrzés, csak erre a pontra.
+
+### Nem blokkoló javaslatok
+1. **T15, újraindulás** (`M1.md:782`): a `restart: unless-stopped` mind a négy szolgáltatáson **már most** be van állítva (`docker-compose.yml:8`, `:32`, `:69`, `:83`), így ez a feltétel önmagában semmit nem igazol. A valódi elfogadási pont a reprodukció és a kézi beavatkozás nélküli helyreállás. Érdemes kimondani, hogy a javítás várhatóan a `depends_on` feltételeiben vagy a caddy healthcheckjében keresendő.
+2. **A T1 elég sokat kapott** (~500 sor: kódok, `DomainError`, param/query helperek, NUL-bejárás, DB-hiba-redakció, `no-store`, lint-bővítés, ADR 0007). A határon belül van, de ha a developer diffje 900 fölé nő, a lint-bővítés és az ADR 0007 kiegészítése a legkönnyebben leválasztható.
+3. **ADR 0012 2.e:** az egyéb mezőkben (pl. `hooks`) is tiltott az anchor és az alias. Ez szándékos fail-closed döntés, és a Következmények rögzítik. A T6/T10b felhasználói szövegében érdemes jelezni, hogy az `INVALID_YAML` ilyen fájlra is vonatkozhat.
+
+### Ami jó
+- A parser-szigor most már bizonyíthatóan „legalább annyit lát, mint egy YAML-parser”. A garancia, a normalizálás és a SPEC-jelölések egymással és a T4/T6 tesztlistáival is konzisztensek.
+- A „Merge csak ez után” oszlop jól kezeli a UI-feladatok korai indítását.
+- A közös fájlok táblája most már a teszt- és lint-fájlokra is kiterjed.
+- A `PROGRESS` hozzárendelési tábla teljes.
+
+VERDICT: CHANGES_REQUESTED
